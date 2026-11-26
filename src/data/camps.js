@@ -24,6 +24,11 @@ export const CAMPS = [
   { id: 'road_mages', x: -420, z: -380, r: 12, kinds: [['caster', 2]], respawn: 320 },
   { id: 'road_snakes', x: -520, z: -130, r: 11, kinds: [['embersnake', 1], ['blob', 2]], respawn: 320 },
   { id: 'road_pack', x: -760, z: -350, r: 12, kinds: [['wolf', 3]], respawn: 300 },
+  // 骨董堂 — roadside "antique shops" that are really the guild's stalls. Two to a stall by day; the further west the
+  // bigger the operation. They look like townsfolk until she casts in front of them.
+  { id: 'antique_stall', x: 620, z: -150, r: 10, kinds: [['antiquarian', 2]], respawn: 340 },
+  { id: 'antique_den', x: -180, z: -260, r: 11, kinds: [['antiquarian', 3]], respawn: 380 },
+  { id: 'antique_guild', x: -700, z: -240, r: 12, kinds: [['antiquarian', 4]], respawn: 420, leader: { affixes: ['leech'] } },
   // 群峰隘口 the high pass — the old stone guards, frost stags and a bandit post
   { id: 'pass_ruin_n', x: -1180, z: -410, r: 12, kinds: [['golem', 1], ['paper', 2]], respawn: 400 },
   { id: 'pass_ruin_s', x: -1300, z: -170, r: 12, kinds: [['golem', 1]], respawn: 400 },

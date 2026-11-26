@@ -123,5 +123,19 @@ export function makeQuests(S) {
         }, 1200);
       },
     },
+    // 情欲线：首次被迷情烟雾沾上、脱战后挂起；掀掉骨董堂的路边摊便学会催情魔法
+    arousal_source: {
+      side: true,
+      chapter: 2,
+      steps: [
+        {
+          id: 'clear',
+          anchor: 'antique_stall',
+          check: () => (G.state?.combat?.cleared?.antique_stall || 0) > 0,
+          grant: { abilities: { allure: true } },
+        },
+      ].map(step),
+      onComplete() { G.ui?.toast?.(t('story.ui.charmLearned'), { icon: 'charm', dur: 3.4 }); },
+    },
   };
 }

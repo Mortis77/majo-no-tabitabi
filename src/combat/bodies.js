@@ -234,7 +234,11 @@ function cloakGeo() {
   g.computeVertexNormals();
   const hood = new THREE.TorusGeometry(0.15, 0.065, 8, 18, Math.PI * 1.5);
   hood.rotateX(Math.PI / 2); hood.rotateY(Math.PI * 0.75); hood.translate(0, 0.02, -0.02);
+  // a gold hem rolled round the bottom edge — the one trimmed-cape detail that reads from behind
+  const trim = new THREE.TorusGeometry(0.452, 0.015, 6, 28);
+  trim.rotateX(Math.PI / 2); trim.translate(0, -0.772, -0.049);
   kit.cloak = g; kit.hood = hood;
+  kit.trim = trim;                     // 骨董堂斗篷下摆的金边（新增）
   return g;
 }
 function hatGeo() {
@@ -252,9 +256,28 @@ function hatGeo() {
   kit.scarf = scarf;
   const feather = new THREE.ConeGeometry(0.03, 0.34, 4); feather.scale(1, 1, 0.3); feather.rotateZ(-0.9); feather.translate(0.2, 0.12, -0.03);
   kit.feather = feather;
+  // a half-face cloth that covers the mouth and nose: the only thing a guild member puts on when they stop pretending
+  const mask = new THREE.CylinderGeometry(0.104, 0.113, 0.098, 16, 1, true, -Math.PI * 0.6, Math.PI * 1.2);
+  kit.mask = mask;
   return kit.hat;
 }
 /** Dress a humanoid rig. look: { cloak, hat (or null for a hood only), band, scarf, feather, wand: true } */
+// 骨董堂 kit — the guild's props, which are also its weapons: a merchant's belt, the sample box on the hip, and the
+// 香盒 carried upright in the off hand. Only built when a look actually asks for them.
+function antiqueGeo() {
+  if (kit.pouch) return kit.pouch;
+  const bag = new THREE.BoxGeometry(0.13, 0.15, 0.075);
+  const bagLid = new THREE.BoxGeometry(0.136, 0.028, 0.082); bagLid.translate(0, 0.086, 0);
+  const strap = new THREE.BoxGeometry(0.024, 0.09, 0.014); strap.translate(0, 0.055, 0);
+  kit.pouch = mergeGeometries([bag.toNonIndexed(), bagLid.toNonIndexed(), strap.toNonIndexed()], false);
+  kit.pouch.computeVertexNormals();
+  const box = new THREE.CylinderGeometry(0.088, 0.088, 0.03, 18);
+  const boxLid = new THREE.CylinderGeometry(0.092, 0.092, 0.012, 18); boxLid.translate(0, 0.024, 0);
+  const boxBand = new THREE.TorusGeometry(0.089, 0.006, 5, 18).toNonIndexed(); boxBand.rotateX(Math.PI / 2);
+  kit.box = mergeGeometries([box.toNonIndexed(), boxLid.toNonIndexed(), boxBand.toNonIndexed()], false);
+  kit.box.computeVertexNormals();
+  return kit.pouch;
+}
 export function dressRogue(actor, look) {
   const parts = [];
   try {
@@ -265,6 +288,18 @@ export function dressRogue(actor, look) {
     cloak.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     actor.attach(cloak, 'upperChest', { pos: [0, 0.16, -0.01] });
     parts.push(cloak);
+    // 骨董堂斗篷下摆的金边（新增）
+    if (look.trim != null) {
+      const trim = new THREE.Mesh(kit.trim, toon(look.trim));
+      cloak.add(trim);
+      parts.push(trim);
+    }
+    if (look.mask != null) {
+      // sits high enough that only the eyes clear it — 骨董堂 pulls the cloth up over the nose
+      const mk = new THREE.Mesh(kit.mask, toon(look.mask, { side: THREE.DoubleSide }));
+      actor.attach(mk, 'head', { pos: [0, 0.052, 0.010], rot: [0.06, 0, 0] });
+      parts.push(mk);
+    }
     if (look.hat != null) {
       const hat = new THREE.Group();
       hat.add(new THREE.Mesh(kit.hat, toon(look.hat)));
@@ -282,6 +317,19 @@ export function dressRogue(actor, look) {
       const w = journeyWand();
       actor.attach(w, 'handR', { pos: [-0.075, -0.025, 0], rot: [Math.PI / 2, 0, -0.25] });
       parts.push(w);
+    }
+    if (look.pouch != null || look.box != null) {
+      antiqueGeo();
+      if (look.pouch != null) {
+        const p = new THREE.Mesh(kit.pouch, toon(look.pouch));
+        actor.attach(p, 'hips', { pos: [0.17, 0.02, 0.03], rot: [0, 0, -0.12] });
+        parts.push(p);
+      }
+      if (look.box != null) {
+        const b = new THREE.Mesh(kit.box, toon(look.box));
+        actor.attach(b, 'handL', { pos: [0.07, -0.03, 0], rot: [Math.PI / 2, 0, 0.2] });
+        parts.push(b);
+      }
     }
   } catch (err) { G.reportError('combat:dress', err); }
   return parts;

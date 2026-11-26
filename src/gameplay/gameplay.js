@@ -98,6 +98,19 @@ function openAltar() {
 /** Eat / use an inventory item (food from the items menu). Returns true if used. */
 function useItem(id) {
   const def = ITEMS[id], P = G.player;
+  // 情趣道具：穿上 / 脱下（跳蛋再点一次是开关）
+  if (def && def.usable === 'gear' && P && G.state) {
+    if ((G.state.inventory[id] || 0) <= 0) return false;
+    const st = (G.state.gear ||= { egg: false, eggOn: false, clamp: false });
+    const kind = def.gear;
+    if (kind === 'egg' && st.egg) { st.eggOn = !st.eggOn; P.setEggOn?.(st.eggOn); toast(t(st.eggOn ? 'gameplay.toast.eggOn' : 'gameplay.toast.eggOff'), { dur: 1.8 }); return true; }
+    st[kind] = !st[kind];
+    if (kind === 'egg' && !st.egg) st.eggOn = false;
+    P.setGear?.(kind, st[kind]);
+    if (kind === 'egg') P.setEggOn?.(st.eggOn);
+    toast(t(st[kind] ? 'gameplay.toast.gearOn' : 'gameplay.toast.gearOff', { name: t('gameplay.item.' + id + '.name') }), { icon: def.icon, dur: 1.8 });
+    return true;
+  }
   if (!def || def.kind !== 'food' || !P || !G.state) { toast(t('gameplay.toast.cantEat'), { dur: 1.6 }); return false; }
   if ((G.state.inventory[id] || 0) <= 0) return false;
   const needHp = def.heal && P.hp < P.maxHp, needMp = def.mana && P.mana < P.maxMana;
@@ -143,8 +156,11 @@ function mapMarkers() {
 }
 function itemsProvider() {
   const inv = G.state?.inventory || {};
-  return Object.keys(ITEMS).filter((id) => !ITEMS[id].hidden && (inv[id] || 0) > 0).sort((a, b) => ITEMS[a].order - ITEMS[b].order)
+  const list = Object.keys(ITEMS).filter((id) => !ITEMS[id].hidden && (inv[id] || 0) > 0).sort((a, b) => ITEMS[a].order - ITEMS[b].order)
     .map((id) => ({ id, name: t('gameplay.item.' + id + '.name'), desc: t('gameplay.item.' + id + '.desc'), count: inv[id], icon: ITEMS[id].icon || id, usable: ITEMS[id].kind === 'food' }));
+  // 情趣道具可以在背包里直接穿脱（跳蛋再点一次是开关）
+  for (const it of list) if (ITEMS[it.id]?.usable) it.usable = true;
+  return list;
 }
 function loreProvider() {
   const lore = G.state?.lore || {};

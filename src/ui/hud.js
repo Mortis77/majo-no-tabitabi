@@ -59,6 +59,13 @@ addCss(`
 .hud-vit .st.on { display: inline-flex; }
 .hud-vit .st .ic { font-size: 13u; }
 .hud-vit .st span { color: var(--star); }
+/* arousal buff: round icon, pink heart, pink ring on a grey disc */
+.hud-vit .st.arous { position: relative; width: 26u; height: 26u; padding: 0; border-radius: 50%; display: none;
+  background: conic-gradient(#ff9ad0 calc(var(--p, 0) * 1%), #57515f 0); box-shadow: 0 0 0 1u rgba(12,10,18,.75) inset; }
+.hud-vit .st.arous.on { display: inline-flex; }
+.hud-vit .st.arous .in { position: absolute; inset: 3u; border-radius: 50%; background: #2b2733; display: flex; align-items: center; justify-content: center; }
+.hud-vit .st.arous .ic { font-size: 13u; color: #ff9ad0; }
+.hud-vit .st.arous.climax { background: conic-gradient(#ffd0ea calc(var(--p, 0) * 1%), #57515f 0); }
 @keyframes hud-st-in { from { transform: scale(.5); opacity: 0; } }
 
 /* ---- compass: a ribbon banner with swallowtail ends (border-image), the bearing strip sliding behind a 400u window ---- */
@@ -378,6 +385,10 @@ export function createHud(root) {
     tel('span', '', b, 'core.status.' + s);
     statusEl[s] = b;
   }
+  // 兴奋度 buff：粉心 + 外圈粉色进度，底灰（与其它 buff 图标同尺寸）
+  const arousEl = el('span', 'st arous', statusRow);
+  const arousIn = el('span', 'in', arousEl);
+  icon('heart', 'ic', arousIn);
 
   // ---------------- compass ----------------
   // a ribbon banner (border-image) holding a 400u window that the strip slides behind
@@ -807,6 +818,13 @@ export function createHud(root) {
       const low = v.hp / v.maxHp < 0.3 && !v.dead;
       if (vit._low !== low) { vit._low = low; vit.classList.toggle('low', low); }
       for (let i = 0; i < STATUS.length; i++) setOn(statusEl[STATUS[i]], v[STATUS[i]]);
+      // 兴奋度条（隐藏条，只在这里露一个圆环）
+      const db = G.player?.debuffs?.();
+      const ar = Math.max(0, Math.min(100, db?.arousal || 0));
+      const arOn = ar > 0 || (db?.climax || 0) > 0;
+      if (arousEl._on !== arOn) { arousEl._on = arOn; arousEl.classList.toggle('on', arOn); }
+      if (arousEl._p !== ar) { arousEl._p = ar; arousEl.style.setProperty('--p', String(Math.round(ar))); }
+      if (arousEl._cx !== (!!db?.climax)) { arousEl._cx = !!db?.climax; arousEl.classList.toggle('climax', !!db?.climax); }
       // the little sky: the Moon slides over the Sun as the Veil deepens
       const veil = Math.round(clamp(G.env.veil) * 50) / 50;
       if (moon._v !== veil) {

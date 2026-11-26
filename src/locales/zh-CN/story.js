@@ -90,5 +90,6 @@ export default {
     paths: '可以继续自由探索，按 {journal} 重读旅行手记。',
     courses: '沿风向穿过光环',
     wait: '离开落点',
+    charmLearned: '学会了「催情魔法」——按 {allure} 让身边的人也尝一口甜香',
   },
 };

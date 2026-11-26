@@ -27,6 +27,14 @@ export function defaultState() {
     selectedSpell: null,
     /** non-elemental abilities learned: broom, wings, guard, shikigami, kinkan -> true (dodge and charm are innate) */
     abilities: {},
+    /** arousal system state */
+    arousal: { arousal: 0, climaxT: 0, sources: {} },
+    /** 旅店：房间 id -> 已付、还没睡掉的夜数（一间房住一晚，醒来就退房） */
+    inn: {},
+    /** 旅店：房间 id -> 已买下永久房卡（每间旅店各算各的） */
+    innCard: {},
+    /** 情趣道具穿脱状态（骨董堂柜台售）：跳蛋开/关、乳夹 */
+    gear: { egg: false, eggOn: false, clamp: false },
     /** 「契」 gauge 0..1 */
     gauge: 0,
     /** story + tutorial booleans/values */
@@ -67,6 +75,11 @@ export const defaultSettings = () => ({ master: 0.8, music: 0.6, sfx: 0.85, sens
   // key rebinding (src/ui/panels.js): action -> the one code the player picked; empty = every key stays at its default
   keys: {},
   // sprint ('hold' = keep Shift down, 'toggle' = press once to latch; src/player/player.js readInput)
+  sprintMode: 'hold',
+  // touch controls (src/ui/touch.js): 'auto' = on phones / tablets; button size and opacity; drag-to-look speed
+  // key rebinding (src/ui/panels.js): action -> the one code the player picked; empty = every key stays at its default
+  keys: {},
+  // 疾跑 ('hold' = keep Shift down, 'toggle' = press once to latch; src/player/player.js readInput)
   sprintMode: 'hold',
   // touch controls (src/ui/touch.js): 'auto' = on phones / tablets; button size and opacity; drag-to-look speed
   touch: 'auto', touchSize: 1, touchAlpha: 0.8, touchSens: 1,

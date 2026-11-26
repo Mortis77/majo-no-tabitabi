@@ -24,6 +24,9 @@ export const ITEMS = {
   moon_mochi:   { kind: 'food', heal: 60, mana: 20, icon: 'moon', order: 20 },
   glowshroom:   { kind: 'ingredient', icon: 'spirit', order: 30 },
   sunseed:      { kind: 'ingredient', icon: 'sun', order: 31 },
+  // 情趣道具（骨董堂柜台有售；暂不开放自制）
+  arousal_egg:  { kind: 'key', icon: 'heart', order: 50, usable: 'gear', gear: 'egg' },      // 跳蛋: 关 +2/s · 开 +6/s
+  arousal_clamp:{ kind: 'key', icon: 'charm', order: 51, usable: 'gear', gear: 'clamp' },    // 乳夹: +3/s，移速 -5%
   firefly:      { kind: 'key', icon: 'spirit', order: 40 },
   kite:         { kind: 'key', icon: 'flag', order: 41 },
   foxkit:       { kind: 'key', icon: 'fox', order: 42, hidden: true },     // counted in G.state.collected; not shown as an item
@@ -64,6 +67,11 @@ export const SHOPS = {
   city_shop: {
     anchor: 'shop', radius: 3.0, requires: 'majo_repaired',
     stock: [{ item: 'dango', price: 12 }, { upgrade: 'broom' }, { upgrade: 'charm' }, { upgrade: 'hp' }, { upgrade: 'mana' }],
+  },
+  // 骨董堂 roadside stall: the "antique" counter that also deals in 情趣道具
+  antique_shop: {
+    anchor: 'antique_stall', radius: 3.0,
+    stock: [{ item: 'arousal_egg', price: 40 }, { item: 'arousal_clamp', price: 55 }],
   },
 };
 

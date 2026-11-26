@@ -17,6 +17,7 @@ export default {
   enemy: {
     paper: '流浪书页', blob: '泥沼团', blob_small: '小泥团', wolf: '荒原狼', moth: '啄星蝠', wisp: '迷路的灯火', golem: '隘口石卫',
     caster: '拦路魔法使', nest: '荆棘巢', froststag: '霜角鹿', embersnake: '余烬蛇', raider: '黑帚强盗', thief: '扒手魔女',
+    antiquarian: '骨董堂掮客',
     // the page trials' guardians (src/gameplay/wilds-pages.js)
     pg_wind: '卷页守灵', pg_thunder: '引雷幻影', pg_fire: '烛焰蛇', pg_earth: '沉碑石卫', pg_water: '睡莲泥灵', pg_ice: '止泉霜鹿',
   },
@@ -33,6 +34,7 @@ export default {
     embersnake: '盘在干草堆里取暖的大蛇，鳞片之间闪着火星。身上的火之护要用水来浇。',
     raider: '骑着涂黑扫帚的强盗，专门在空中拦截旅人。打掉他的扫帚，他就只能在地上挨揍了。',
     thief: '手脚很快的年轻魔女，偷了东西就骑扫帚逃。追上去，打中她，钱袋就会掉下来。',
+    antiquarian: '挂着「骨董堂」招牌的古玩商，收东西也顺手牵羊。平时和镇民没两样，一当着他们的面施法就翻脸。他们的糖果让人左右不分，那只香盒更麻烦——闻久了站都站不稳。',
   },
   elite: {
     greymane: '「灰鬃」', mossback: '「苔背」', whitecrown: '「白冠」', crowfeather: '「鸦羽」', redthroat: '「赤喉」',
@@ -70,6 +72,20 @@ export default {
     dropped: '钱袋松了口，掉出 {n} 颗星屑',
     caught: '追回了钱袋，还多拿到一点赔礼。',
     escaped: '她溜得无影无踪……{n} 颗星屑就当是旅费吧。',
+  },
+  antiquarian: {
+    exposed: '一块布蒙上了脸——骨董堂的人抄起了家伙',
+    confused: '嘴里一股甜味……左右好像反过来了',
+    smoke: '甜得发腻的香气散开来——别站在里面',
+    smitten: '甜香钻进喉咙——身子自己热了起来',
+    aroused: '骑得太久了，身上有点发热',
+    climax: '气息乱了，腿也不听使唤',
+    climaxOver: '……喘匀了，可身上还热着',
+    climaxText: '站不直了',
+    charmed: '心口一烫——那股热又上来了',
+    charmEnemy: '粉色的符纹在她脚下亮起来',
+    charmLock: '骨董堂的人腿一软，站住了',
+    charmMiss: '附近没有能施法的对象',
   },
   ambush: {
     bats: '一群啄星蝠被扫帚的光引过来了',

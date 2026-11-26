@@ -94,6 +94,37 @@ function lib(assetId, model) {
         }
       }
     }
+    // MMD-derived assets: the clips are authored for the VRM rest pose; rotate every quaternion track into the
+    // model's own rest frame (offset = rest_target * inverse(rest_source), see tools/mmd/retarget.py)
+    if (info.retarget && info.retarget.bones) {
+      const off = info.retarget.world || info.retarget.bones;
+      let need = false;
+      for (const tr of clip.tracks) if (tr.name.endsWith('.quaternion') && off[tr.name.slice(0, -11)]) { need = true; break; }
+      if (need) {
+        if (clip === c) clip = c.clone();
+        const q = new THREE.Quaternion(), o = new THREE.Quaternion(), qi = new THREE.Quaternion();
+        clip.tracks = clip.tracks.map((tr) => {
+          if (!tr.name.endsWith('.quaternion')) return tr;
+          const a = off[tr.name.slice(0, -11)];
+          if (!a) return tr;
+          o.set(a[0], a[1], a[2], a[3]).normalize();
+          const post = info.retarget.mode === 'post';
+          const world = info.retarget.mode === 'world';
+          qi.copy(o).invert();
+          const v = tr.values.slice();
+          for (let i = 0; i < v.length; i += 4) {
+            q.set(v[i], v[i + 1], v[i + 2], v[i + 3]);
+            if (world) q.premultiply(o);
+            else if (post) q.premultiply(qi).multiply(o);
+            else q.premultiply(o).multiply(qi);
+            v[i] = q.x; v[i + 1] = q.y; v[i + 2] = q.z; v[i + 3] = q.w;
+          }
+          const out = tr.clone();
+          out.values = v;
+          return out;
+        });
+      }
+    }
     L.full.set(c.name, clip);
     L.names.add(c.name);
   }

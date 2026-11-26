@@ -14,6 +14,7 @@ import { createWings } from './wings.js';
 import { createStamina, STAMINA } from './stamina.js';
 import { stepClimb, tryGrab, poseClimb, colliderTopAt, probe as wallProbe, findLedge, ledge } from './climb.js';
 import { installMoveHints } from './move-hints.js';
+import { createArousalFace } from '../actors/arousal-face.js';   // 情欲表情
 import { createWardrobe, assetOf, initialOutfit } from './wardrobe.js';   // wardrobe
 import { outfitById, journeyOutfit } from '../data/outfits.js';          // wardrobe
 
@@ -81,6 +82,20 @@ function build() {
     swimT: 0, soakT: 0, wade: false, faceAimT: 0, deadT: 0, manaT: 0, lamp: 0,
     slideT: 0, onSlide: false, groundY: 0, support: null, splashCd: 0, glideT: 0,
     wingsLift: 0, immuneTemp: [], expT: 0, lastHurtT: -9, idleT: 0, landLock: 0,
+    // 骨董堂 debuffs: 乱身糖果 mirrors the axes, 迷情烟雾 builds a hidden arousal meter (see below)
+    confuseT: 0, arousal: 0, climaxT: 0, castT: 0, arousalMsgT: 0, smokeT: 0,
+    // 「迷情」由烟雾强行挑起，「发情」是自己慢慢积起来的；同一个条，来源分开记
+    arouseFrom: null,
+    // 催情魔法：命中后 5 秒内 +15/s（与骨董堂原版同效）
+    spellArouseT: 0,
+    // 离开所有刺激源后的静置计时：满 30 秒开始自然衰减 -1/s
+    arouseIdleT: 0,
+    // 兴奋度阶段（0..3），只在换阶段时给一次反应
+    arouseStage: 0,
+    // 首次被迷情烟雾沾上（脱战后再发任务）
+    smokeSeen: false, smokeQuest: false,
+    // 情趣道具佩戴状态：跳蛋（关 +2/s、开 +6/s）、乳夹（+3/s、移速 -5%）
+    itemEgg: false, itemEggOn: false, itemClamp: false,
   };
   S.sprintOn = false; S.autoFwd = false;   // sprint-toggle latch / auto-forward latch (both set in readInput)
   P._S = S;
@@ -135,6 +150,70 @@ function build() {
       P.stam.recalc();
       return P;
     },
+    /** 乱身糖果: mirror her movement axes for `sec` seconds. Returns true when it bit. */
+    confuse(sec = 3) {
+      if (P.dead) return false;
+      S.confuseT = Math.max(S.confuseT, sec);
+      return true;
+    },
+    /** 迷情烟雾: put her into the 发情 state — the hidden meter then builds by itself. Returns true if this was the first dose. */
+    arouse() {
+      if (P.dead || S.climaxT > 0) return false;
+      S.smokeT = 0.15;                    // 每帧由烟雾刷新：这一帧她确实在烟里，倍率判定要用
+      S.arouseFrom = 'smoke';             // 迷情
+      const fresh = S.arousal <= 0;
+      if (fresh) {
+        S.arousal = 1;
+        G.ui?.toast?.(t('combat.antiquarian.smitten'), { dur: 2.4 });
+      }
+      return fresh;
+    },
+    /** A potion clears it: meter to 0, climax lock released. Returns true if anything was actually cleared. */
+    clearArousal() {
+      const had = S.arousal > 0 || S.climaxT > 0;
+      S.arousal = 0;
+      S.climaxT = 0;
+      S.spellArouseT = 0;
+      S.arouseIdleT = 0;
+      S.arouseStage = 0;
+      return had;
+    },
+    /** 催情魔法命中：接下来 sec 秒内兴奋度 +15/s（与骨董堂原版同一效果）。 */
+    arouseBySpell(sec = 5) {
+      if (P.dead || S.climaxT > 0) return false;
+      S.spellArouseT = Math.max(S.spellArouseT, sec);
+      S.arouseFrom = 'spell';
+      return true;
+    },
+    /** 情趣道具穿脱：'egg' | 'clamp'。返回当前是否穿着。 */
+    setGear(kind, on) {
+      if (kind === 'egg') { S.itemEgg = !!on; if (!on) S.itemEggOn = false; return S.itemEgg; }
+      if (kind === 'clamp') { S.itemClamp = !!on; return S.itemClamp; }
+      return false;
+    },
+    /** 跳蛋开关：只在穿着时有效。返回开启状态。 */
+    setEggOn(on) {
+      if (!S.itemEgg) return false;
+      S.itemEggOn = !!on;
+      return S.itemEggOn;
+    },
+    gear() { return { egg: S.itemEgg, eggOn: S.itemEggOn, clamp: S.itemClamp }; },
+    /** 玩家版催情魔法：对半径内的骨董堂成员施加同一套兴奋度（敌方简化为减速 + 满值锁 10 秒）。 */
+    castCharm(radius = 6) {
+      if (P.dead) return 0;
+      let n = 0;
+      for (const e of G.combat?.enemies || []) {
+        if (!e || e.dead || e.team === 'player') continue;
+        if (e.type !== 'antiquarian') continue;
+        if (Math.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z) > radius) continue;
+        e.arouseBySpell?.(5);
+        n++;
+      }
+      return n;
+    },
+    /** Read-only view for tests and UI. A method, not a getter: Object.assign would freeze a getter's value at
+     *  construction time, which is exactly where every field here is still zero. */
+    debuffs() { return { confusion: S.confuseT, arousal: S.arousal, climax: S.climaxT, casting: S.castT > 0 }; },
     /** Deal damage. opts { element?, from? (Vector3|object with pos), knock? (number m/s | Vector3), source? }. Returns damage taken. */
     takeDamage(amount, o = {}) {
       if (P.dead || !(amount > 0)) return 0;
@@ -417,6 +496,10 @@ function build() {
     r.immune.add(e.element);
     S.immuneTemp.push(e.element);
   });
+  // 迷情烟雾: casting counts as exertion, so the arousal tick needs to know she is working magic right now
+  G.events.on('spell:cast', (e) => {
+    if (e && e.team === 'player') S.castT = 0.5;
+  });
 
   return { P, S };
 }
@@ -424,13 +507,15 @@ function build() {
 // ---- per-frame controller ---------------------------------------------------------------------------------------------
 function readInput(P, S) {
   const inp = G.input;
-  const ok = G.mode === 'play' && P.control && !P.dead && S.lockT <= 0 && S.stunT <= 0 && !S.frozen;
+  const ok = G.mode === 'play' && P.control && !P.dead && S.lockT <= 0 && S.stunT <= 0 && !S.frozen && S.climaxT <= 0;
   const I = INPUT;
   I.mx = ok ? inp.moveX : 0; I.my = ok ? inp.moveY : 0;
+  // 乱身糖果: mirrors her movement axes for three seconds; the wish direction below reads these two values
+  if (S.confuseT > 0) { I.mx = -I.mx; I.my = -I.my; }
   // Auto-forward (toggle): one press walks forward on, the next stops it. Forward or back cancels it, and
   // losing control - dialogue, a cutscene, a menu, the map, death, a stun - clears it, so she never starts
   // walking on her own the moment a conversation ends. A short action lock (a stagger, a full-body clip: lockT)
-  // only pauses it: she walks on once the lock is over.
+  // only pauses it: she walks on once the lock is over. The candy never mirrors it: that is her will, not a key.
   if (G.mode !== 'play' || !P.control || P.dead || S.stunT > 0 || S.frozen) {
     S.autoFwd = false;
   } else if (ok) {
@@ -541,6 +626,8 @@ function stepGround(dt, P, S, I) {
   if (P.winded) maxV *= 0.8;
   const r = P.reactor;
   if (r) { if (r.burning) maxV *= 1.1; if (r.wet > 0) maxV *= 0.95; if (!r.frozen) maxV *= Math.max(0.4, r.speedMul ?? 1); } // mud / frost fields slow her too
+  if (S.arousal > 0 && S.climaxT <= 0) maxV *= 0.9; // 迷情烟雾: -10% while the meter is up
+  if (S.itemClamp) maxV *= 0.95;                    // 乳夹: 移速再 -5%
   if (S.wade) maxV *= 0.68;
   if (P.guarding) maxV *= 0.45;
   if (G.craft?.holding) maxV *= 0.6;   // carrying a part on the star thread (craft THREAD.WALK)
@@ -928,6 +1015,10 @@ export const playerSystem = {
       try { P.physChar = G.physics.addCharacter({ getPos: () => P.pos, radius: MOVE.RADIUS, height: MOVE.HEIGHT, owner: P }); } catch (e) { G.reportError('player:physChar', e); }
     }
     S.rig.play('idle', { fade: 0.01 });
+    S.arouseFace = S.arouseFace || createArousalFace(P);   // 情欲表情（腮红贴片 + 现成口型/眨眼通道）
+    // 情趣道具：读到存档里的穿脱状态
+    const gear = (G.state && G.state.gear) || {};
+    S.itemEgg = !!gear.egg; S.itemEggOn = !!gear.eggOn; S.itemClamp = !!gear.clamp;
     // wardrobe: ?outfit= wins over the save; a save without the field (or an unknown id) wears the default
     const want = outfitById(G.params?.outfit) ? G.params.outfit : journeyOutfit(G.state);
     if (G.state) G.state.outfit = want;
@@ -953,6 +1044,89 @@ export const playerSystem = {
     S.splashCd = Math.max(0, S.splashCd - dt); S.climbCd = Math.max(0, S.climbCd - dt);
     if (S.expT > 0) { S.expT -= dt; if (S.expT <= 0) rig.clearExpressions(); }
     S.actFace?.(dt);
+
+    // ---- 骨董堂 debuffs ---------------------------------------------------------------------------------------------
+    S.confuseT = Math.max(0, S.confuseT - dt);
+    S.castT = Math.max(0, S.castT - dt);
+    S.arousalMsgT = Math.max(0, S.arousalMsgT - dt);
+    S.smokeT = Math.max(0, S.smokeT - dt);
+    if (S.climaxT > 0) {
+      S.climaxT -= dt;
+      P.vel.x = damp(P.vel.x, 0, 5, dt); P.vel.z = damp(P.vel.z, 0, 5, dt);
+      if (S.climaxT <= 0) {
+        S.climaxT = 0;
+        S.arousal = Math.max(0, S.arousal * 0.5);   // the meter drops by half: still 发情, but she can move again
+        G.ui?.toast?.(t('combat.antiquarian.climaxOver'), { dur: 2.4 });
+      }
+    } else if (S.smokeT > 0 || P.onBroom || S.spellArouseT > 0 || S.itemEgg || S.itemClamp) {
+      const inSmoke = S.smokeT > 0;
+      const moving = !P.onBroom && Math.hypot(P.vel.x, P.vel.z) > 0.6;
+      // 骑扫帚：常态 +0.1/s；人还在烟里时这一项 ×10。烟雾本身另计：基础 +1/s，走动 +2，施法 +10
+      // 骑帚本身不再起头：只有已经受发情 debuff 影响（条 > 0）时，骑乘才继续喂它
+      let grow = (P.onBroom && S.arousal > 0) ? 0.1 * (inSmoke ? 10 : 1) : 0;
+      if (inSmoke) {
+        grow += 1;
+        if (!P.onBroom && moving) grow += 2;
+        if (S.castT > 0) grow += 10;
+      }
+      // 催情魔法：命中后 5 秒内 +15/s
+      if (S.spellArouseT > 0) {
+        S.spellArouseT = Math.max(0, S.spellArouseT - dt);
+        grow += 15;
+        S.arouseFrom = 'spell';
+      }
+      // 情趣道具：跳蛋关 +2/s、开 +6/s；乳夹 +3/s
+      if (S.itemEgg) grow += S.itemEggOn ? 6 : 2;
+      if (S.itemClamp) grow += 3;
+      if (S.itemEgg || S.itemClamp) S.arouseFrom = S.arouseFrom || 'item';
+      if (grow > 0) {
+        S.arouseIdleT = 0;                       // 还在受刺激，静置计时清零
+        const wasEmpty = S.arousal <= 0;
+        // 不在烟里长起来的，就是「发情」；在烟里则一直是「迷情」
+        if (!inSmoke && S.spellArouseT <= 0 && !S.itemEgg && !S.itemClamp) S.arouseFrom = 'broom';
+        S.arousal = Math.min(100, S.arousal + grow * dt);
+        if (wasEmpty && !inSmoke && S.arousal > 0 && S.arousalMsgT <= 0) {
+          S.arousalMsgT = 6;
+          G.ui?.toast?.(t('combat.antiquarian.aroused'), { dur: 2.4 });
+        }
+      }
+      if (S.smokeT > 0) S.smokeSeen = true;
+      if (S.arousal >= 100) {
+        S.climaxT = 10;
+        G.ui?.toast?.(t('combat.antiquarian.climax'), { dur: 3 });
+        G.fx?.text?.(_v1.set(P.pos.x, P.pos.y + 2.1, P.pos.z), t('combat.antiquarian.climaxText'), { color: 0xff9ad0, size: 0.95, dur: 2 });
+        G.fx?.burst('charge_done', _v1.setY(P.pos.y + 1), { color: 0xff9ad0, scale: 1.1 });
+      }
+    } else if (S.arousal > 0) {
+      // 没有任何刺激源：静置 30 秒后开始自然衰减 -1/s
+      S.arouseIdleT += dt;
+      if (S.arouseIdleT >= 30) {
+        S.arousal = Math.max(0, S.arousal - dt);
+      }
+    }
+    // 兴奋度阶段（0-25 / 26-50 / 51-75 / 76-100）：表情由 arousal-face.js 用腮红贴片 + blink/a 口型拼出，
+    // 第 4 阶段再压 rig.exert 微颤
+    {
+      const st = S.arousal <= 25 ? 0 : S.arousal <= 50 ? 1 : S.arousal <= 75 ? 2 : 3;
+      if (st !== S.arouseStage) {
+        S.arouseStage = st;
+        if (rig) rig.exert = st === 3 ? 0.8 : 0;
+        S.arouseFace?.set(S.arousal > 0 ? st + 1 : 0);
+      }
+      S.arouseFace?.update(dt);
+    }
+    // 首次被烟雾沾上、已经离开烟圈时，挂起「迷情烟雾的源头」任务
+    if (S.smokeSeen && S.smokeT <= 0 && !S.smokeQuest && G.quests?.start) {
+      S.smokeQuest = true;
+      try { G.quests.start('arousal_source', { track: true }); } catch (e) { /* 任务定义缺席时安静跳过 */ }
+    }
+    // 玩家版催情魔法：解锁后按 V 对附近的骨董堂成员施放（与原版同效：+15/s，5 秒）
+    if (G.input?.pressed?.('allure') && G.state?.abilities?.allure && G.mode === 'play' && S.climaxT <= 0) {
+      const n = P.castCharm(7);
+      G.ui?.toast?.(t(n > 0 ? 'combat.antiquarian.charmEnemy' : 'combat.antiquarian.charmMiss'), { dur: 1.8 });
+      G.audio?.sfx?.('cast_charm', { pos: P.pos });
+      P.playAction?.('cast_raise', { once: true });
+    }
 
     if (P.dead) {
       S.deadT += dt;

@@ -42,6 +42,15 @@ export const OUTFITS = [
     pic: 'ui_outfit_swim_b',
     unlock: 'majo_finished',
   },
+  {
+    id: 'nightgown',
+    asset: 'char_elaina_nightgown',
+    name: 'ui.wardrobe.nightgown.name',
+    desc: 'ui.wardrobe.nightgown.desc',
+    icon: 'outfit_nightgown',
+    pic: 'ui_outfit_nightgown',
+    unlock: 'slept_once',
+  },
 ];
 export const DEFAULT_OUTFIT = 'apprentice';
 export const outfitById = (id) => OUTFITS.find((o) => o.id === id) || null;

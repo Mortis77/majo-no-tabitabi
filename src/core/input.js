@@ -23,6 +23,7 @@ export const BINDINGS = {
   heal: ['KeyX'],               // eat a 团子
   summon: ['KeyZ'],             // 式神
   ultimate: ['KeyG'],           // 金环
+  allure: ['KeyV'],             // 催情魔法（任务「迷情烟雾的源头」解锁）
   lock: ['Mouse1', 'KeyT'],
   wheel: ['Tab'],               // hold: spell wheel
   thread: ['KeyZ'],             // 牵星线 star thread (craft, src/craft/craft.js; shares the key with the unused 式神)

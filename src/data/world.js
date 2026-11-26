@@ -84,6 +84,7 @@ export const BRIDGES = [];
 export const ANCHORS = {
   ...JOURNEY_ANCHORS,
   bell_save: { x:BELL.x+6,z:BELL.z+5,face:Math.PI/2 },
+  antique_stall: { x: 620, z: -150, face: 0 },   // 骨董堂路边摊的柜台（与 CAMPS.antique_stall 同一处）
   // 向日神社 (hilltop, flat radius 40 around -540,40). Main hall on the north side facing south, torii + steps on the south.
   spawn:          { x: 2220, z: 50, face: Math.PI, floor: 'ground' },
   granny:         { x: -540, z: 30,  face: 0 },

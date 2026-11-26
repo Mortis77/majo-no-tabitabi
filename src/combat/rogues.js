@@ -24,6 +24,10 @@ const LOOKS = {
   caster: { cloak: 0x6e4f86, hat: 0x46345a, band: 0xd0703a, scarf: 0x8a7458 },
   raider: { cloak: 0x33303e, hat: 0x26232e, band: 0xb83a3a, scarf: 0x5a2a2e, feather: 0x15151c },
   thief: { cloak: 0x6a9a4a, hat: null, scarf: 0xd8c27a },
+  // 骨董堂: the guild's own garb, taken from ep 11 — a violet wide-brim witch hat and cape over pale inner clothes,
+  // with a thick off-white cloth wrapped over the mouth and nose so only the eyes show. Still no wand: they are
+  // anti-mages and fight with props. The sample box on the hip and the 香盒 in the off hand are what they fight with.
+  antiquarian: { cloak: 0x6a5a9e, hat: 0x554688, band: 0x9a8ac8, trim: 0x9a8ac8, mask: 0xf2efe8, pouch: 0x6b5440, box: 0x8a6a3a, wand: false },
 };
 const MAGE_ELS = ['fire', 'ice', 'thunder', 'water', 'wind', 'earth'];
 
@@ -35,6 +39,7 @@ function dress(e, look) {
     a._rogueLook = look;
     a._rogueParts = dressRogue(a, LOOKS[look]);
     a.setTint({ color: look === 'thief' ? 0xd8dcc8 : 0xb8b0c4 });
+    if (look === 'antiquarian') a.setTint({ color: 0xe0dce8 });   // 骨董堂的偏冷紫调（新增）
   }
 }
 function broomOf(e) {
@@ -391,6 +396,177 @@ function thiefHit(e, amount, info) {
   }
 }
 
+// ---- 骨董堂 brain --------------------------------------------------------------------------------------------------------
+// Two lives. Disguised they are just townsfolk minding a stall — no cape, no hat, no wand, nothing to tell them apart — and
+// all they do is shuffle around their patch. Cast a spell near one, or crowd one, and a cloth goes over the mouth: from
+// then on they close in, toss 乱身糖果 at her feet and crack open the 迷情烟雾 box. That is the guild's whole fighting
+// style, and it is the faithful one: 骨董堂 hate mages, so they fight as people with props, never as witches.
+const ANTIQ_CLOSE = 6;      // she can stand this close before they stop pretending
+const ANTIQ_WITCH = 1.7;    // …and they watch a witch's garb from much further off
+const CANDY_R = 1.4;        // 乱身糖果 bursts this wide where it lands
+const SMOKE_R = 5;          // 迷情烟雾: anyone inside this radius starts to feel it
+const SMOKE_T = 8;          // one puff hangs in the air this long
+const CHARM_R = 3.2;        // 催情魔法 sigil radius
+const CHARM_T = 5;          // and the meter it leaves behind runs this long
+
+/** A witch is spotted from further off — the guild picks witches out of the crowd for a living. */
+function exposeRange(e) {
+  const P = G.player;
+  const witch = P && P.outfit === 'elaina';
+  return ANTIQ_CLOSE * (witch ? ANTIQ_WITCH : 1) * (e.sightMul ?? 1);
+}
+
+/** 只有穿魔女袍（outfit 'elaina'）才会被认出来；日常衣、泳装、睡衣都只是路人，可以照常搭话买东西。 */
+function wearingWitchRobe(P) { return !!P && P.outfit === 'elaina'; }
+
+function expose(e, quiet) {
+  const D = e.data;
+  if (D.exposed) return;
+  D.exposed = true;
+  // only the mask and the props: no cape, no hat, no wand
+  dress(e, 'antiquarian');
+  gesture(e, 'cast_raise');
+  G.fx?.burst('charge_done', e.centerOut(_v), { color: 0xc9a227, scale: 0.9 });
+  G.fx?.ring(_w.copy(e.pos), { color: 0xc9a227, radius: 1.3, dur: 0.7, intensity: 1.5, thickness: 0.08 });
+  G.fx?.burst('dust_ring', _w.copy(e.pos).setY(e.pos.y + 0.1), { color: 0x8a7458, scale: 1.1 });
+  G.audio?.sfx('charge', { pos: e.pos, vol: 0.6 });
+  if (!quiet) G.ui?.toast?.(t('combat.antiquarian.exposed'), { dur: 2.8 });
+}
+
+function throwCandy(e) {
+  const P = G.player, D = e.data;
+  D.candyCd = 7 + Math.random() * 3;
+  const at = P.pos.clone();
+  at.y = G.world.groundAt(at.x, at.z, at.y + 1) + 0.06;
+  gesture(e, 'cast_throw');
+  hand(e, _o);
+  G.fx?.burst('glint_burst', _o, { color: 0xffd166, scale: 0.6 });
+  warnAt(at, CANDY_R, 0.5, 0xffd166);
+  G.audio?.sfx('charge', { pos: e.pos, vol: 0.45 });
+  after(0.5, () => {
+    if (e.dead || !playerAlive()) return;
+    G.fx?.burst('hit_sun', _w.copy(at).setY(at.y + 0.5), { color: 0xffd166, scale: 0.9 });
+    // the candy leaves a sticky ring on the ground and a few grains hanging in the air
+    G.fx?.ring(at, { color: 0xffd166, radius: CANDY_R, dur: 0.55, intensity: 1.5, thickness: 0.06 });
+    G.fx?.burst('sparkle_hang', _w.copy(at).setY(at.y + 0.3), { color: 0xffe9a8, scale: 0.7 });
+    const gp = G.player.pos;
+    if (Math.hypot(gp.x - at.x, gp.z - at.z) > CANDY_R) return;
+    // 乱身糖果: for three seconds every direction she picks walks her the other way
+    if (G.player.confuse?.(3)) {
+      G.ui?.toast?.(t('combat.antiquarian.confused'), { dur: 2.4 });
+      G.audio?.sfx('pickup', { pos: at });
+    }
+    hurtPlayer(e, 3, { element: 'sun', from: at });
+  }, e);
+}
+
+function puffSmoke(e) {
+  const P = G.player, D = e.data;
+  D.smokeCd = 13 + Math.random() * 4;
+  const at = P.pos.clone();
+  at.y = G.world.groundAt(at.x, at.z, at.y + 1) + 1;
+  gesture(e, 'cast_raise');
+  hand(e, _o);
+  // the lid comes off: a spark at the box, a flat ring out of it, then petals of sweet smoke spreading
+  G.fx?.burst('charge_done', _o, { color: 0xffc0dd, scale: 0.7 });
+  G.fx?.ring(at, { color: 0xffc0dd, radius: 0.7, dur: 0.6, intensity: 2.0, thickness: 0.05 });
+  G.fx?.burst('petals', at, { color: 0xffc0dd, scale: 1.8 });
+  const em = G.fx?.emitter?.('smoke', { pos: at, color: 0xffb8d8, color2: 0xffe6f2, scale: 2.8, count: 20 });
+  if (em) after(SMOKE_T, () => { try { em.remove?.(); } catch (er) { /* */ } }, e);
+  G.fx?.burst('purify', at, { color: 0xffb8d8, scale: 1.5 });
+  G.audio?.sfx('gust', { pos: at, vol: 0.7 });
+  D.smoke = { x: at.x, y: at.y, z: at.z, t: SMOKE_T };
+  G.ui?.toast?.(t('combat.antiquarian.smoke'), { dur: 2.6 });
+}
+
+/** 催情魔法: the guild's own charm — a pink sigil under her feet, then +15/s for 5 s on whoever stands in it. */
+function castCharm(e) {
+  const P = G.player, D = e.data;
+  D.charmCd = 10 + Math.random() * 4;
+  const at = P.pos.clone();
+  at.y = G.world.groundAt(at.x, at.z, at.y + 1) + 0.06;
+  gesture(e, 'cast_raise');
+  hand(e, _o);
+  G.fx?.burst('charge_done', _o, { color: 0xff8ac4, scale: 0.8 });
+  warnAt(at, CHARM_R, 0.8, 0xff8ac4);
+  G.fx?.sigil?.(at, { color: 0xff8ac4, radius: CHARM_R, dur: 0.8, intensity: 1.6 });
+  G.audio?.sfx('charge', { pos: e.pos, vol: 0.5 });
+  after(0.8, () => {
+    if (e.dead || !playerAlive()) return;
+    const gp = G.player.pos;
+    if (Math.hypot(gp.x - at.x, gp.z - at.z) > CHARM_R) return;
+    if (G.player.arouseBySpell?.(CHARM_T)) {
+      G.ui?.toast?.(t('combat.antiquarian.charmed'), { dur: 2.4 });
+      G.fx?.burst('hit_sun', _w.copy(gp).setY(gp.y + 1.1), { color: 0xff8ac4, scale: 1 });
+    }
+  }, e);
+}
+
+function antiquarianThink(e, dt) {
+  const D = e.data, P = G.player;
+  e.dir.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
+  if (!playerAlive() || G.mode !== 'play') return;
+  const d = distP(e);
+
+  if (!D.exposed) {
+    // still a shopkeeper: 只有穿魔女袍靠得太近、或当面施法，才会被认出来；穿别的衣装可以安心看货
+    if ((wearingWitchRobe(P) && d < exposeRange(e)) || P.debuffs?.().casting) { expose(e); return; }
+    D.wanderT -= dt;
+    if (D.wanderT <= 0) { D.wanderT = 2.5 + Math.random() * 3; D.wanderYaw = Math.random() * TAU; }
+    let tx = D.home.x + Math.sin(D.wanderYaw) * 3.5;
+    let tz = D.home.z + Math.cos(D.wanderYaw) * 3.5;
+    if (Math.hypot(e.pos.x - D.home.x, e.pos.z - D.home.z) > 11) { tx = D.home.x; tz = D.home.z; }
+    const dx = tx - e.pos.x, dz = tz - e.pos.z, dd = Math.hypot(dx, dz);
+    if (dd > 0.5) {
+      const sp = 1.4 * e.speedMul * e.slow;
+      e.move.set(dx / dd * sp, 0, dz / dd * sp);
+      e.face(tx, tz, dt, 4);
+    } else e.move.set(0, 0, 0);
+    locomote(e);
+    return;
+  }
+
+  const hdt = dt * (e.haste || 1);
+  D.candyCd -= hdt; D.smokeCd -= hdt; D.charmCd -= hdt;
+
+  // 她的兴奋度（玩家版催情魔法给的）：涨到 100 就锁 10 秒，然后减半
+  if (D.arouseT > 0) {
+    D.arouseT = Math.max(0, D.arouseT - hdt);
+    D.arouseMeter = Math.min(100, (D.arouseMeter || 0) + 15 * hdt);
+    if (D.arouseMeter >= 100) {
+      D.arouseMeter = 50;
+      e.stunT = Math.max(e.stunT || 0, 10);
+    }
+  } else if (D.arouseMeter > 0) {
+    D.arouseMeter = Math.max(0, D.arouseMeter - hdt);
+  }
+
+  // the cloud keeps working on anyone who stays inside it
+  if (D.smoke) {
+    D.smoke.t -= hdt;
+    if (D.smoke.t <= 0) D.smoke = null;
+    else if (Math.hypot(P.pos.x - D.smoke.x, P.pos.z - D.smoke.z) <= SMOKE_R) P.arouse?.();
+  }
+
+  // close the distance, then hold it so the smoke keeps her inside
+  const slower = (e.data.arouseMeter || 0) > 0 ? 0.9 : 1;
+  const hold = D.smoke ? 2.2 : 2.6;
+  if (d > hold) {
+    const sp = (e.def?.speed ?? 3.4) * e.speedMul * e.slow * slower;
+    const dx = P.pos.x - e.pos.x, dz = P.pos.z - e.pos.z, dd = Math.max(0.01, Math.hypot(dx, dz));
+    e.move.set(dx / dd * sp, 0, dz / dd * sp);
+    e.face(P.pos.x, P.pos.z, dt, 8);
+  } else {
+    e.move.set(0, 0, 0);
+    e.face(P.pos.x, P.pos.z, dt, 8);
+  }
+  locomote(e);
+
+  if (D.smokeCd <= 0 && d < 11) { puffSmoke(e); return; }
+  if (D.charmCd <= 0 && d < 12) { castCharm(e); return; }
+  if (D.candyCd <= 0 && d < 9) { throwCandy(e); }
+}
+
 // ---- defs ----------------------------------------------------------------------------------------------------------------
 export function installRogues(TYPES) {
   TYPES.caster = {
@@ -446,6 +622,24 @@ export function installRogues(TYPES) {
     },
     think: thiefThink,
     onDamaged: thiefHit,
+  };
+  TYPES.antiquarian = {
+    humanoid: true, asset: 'char_villager_b', tint: 'rogue_antiquarian', hp: 95, radius: 0.44, height: 1.68, speed: 3.4, sight: ANTIQ_CLOSE, material: 'flesh', ranged: true,
+    drops: { stardust: [6, 10], heart: 0.5 }, poise: 30, staggerT: 1.1, cfg: { range: [2, 5] },
+    onSpawn(e) {
+      // deliberately NOT dressed here: looking like anyone else in town is the whole disguise
+      e.dir = new THREE.Vector3(0, 0, 1);
+      Object.assign(e.data, {
+        exposed: false, home: { x: e.pos.x, z: e.pos.z }, wanderT: 0, wanderYaw: Math.random() * TAU,
+        candyCd: 1.5 + Math.random() * 2, smokeCd: 3 + Math.random() * 3, smoke: null,
+        charmCd: 8 + Math.random() * 5, arouseT: 0, arouseMeter: 0,
+      });
+      // 玩家版催情魔法落在她身上：5 秒的兴奋度，之后自行消退
+      e.arouseBySpell = (sec = 5) => { e.data.arouseT = Math.max(e.data.arouseT || 0, sec); };
+      e.mercyFloor = 25;   // 骨董堂 wants her caught, not killed — they never take her below this
+      try { e.actor?.setTint({ color: 0xd9d2c4 }); } catch (er) { /* */ }
+    },
+    think: antiquarianThink,
   };
   // the stagger of a mounted rider throws him off the broom too
   G.events.on('enemy:stagger', ({ enemy }) => { if (enemy?.type === 'raider') knockOff(enemy); });
