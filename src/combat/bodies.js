@@ -225,17 +225,29 @@ export function makeLostFlame() {
 const kit = {};
 function cloakGeo() {
   if (kit.cloak) return kit.cloak;
-  // a mantle from the shoulders to mid thigh, open at the front, with a soft hood rolled at the collar
+  // a mantle from the shoulders to mid thigh, open at the front, with a soft hood rolled at the collar.
+  // 25 profile points and 48 lathe segments, then a two-frequency radial fold that deepens toward the hem:
+  // without it the cape reads as a smooth plastic cone at close range.
   const prof = [];
-  for (let i = 0; i <= 10; i++) { const u = i / 10; prof.push(new THREE.Vector2(0.17 + 0.08 * Math.sin(u * 1.4) + u * u * 0.16, -u * 0.78)); }
-  const g = new THREE.LatheGeometry(prof, 22, Math.PI * 0.62, Math.PI * 1.76);   // gap toward +z (the front)
+  for (let i = 0; i <= 24; i++) { const u = i / 24; prof.push(new THREE.Vector2(0.17 + 0.08 * Math.sin(u * 1.4) + u * u * 0.16, -u * 0.78)); }
+  const g = new THREE.LatheGeometry(prof, 48, Math.PI * 0.62, Math.PI * 1.76);   // gap toward +z (the front)
   const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const y = p.getY(i), x = p.getX(i), z = p.getZ(i); p.setZ(i, z - 0.05 * (y / -0.78)); p.setX(i, x * 1.12); }
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), x = p.getX(i), z = p.getZ(i);
+    const nx = x * 1.12, nz = z - 0.05 * (y / -0.78);
+    const depth = Math.max(0, Math.min(1, y / -0.78));
+    const ang = Math.atan2(nz, nx);
+    // seven broad folds plus thirteen shallow ones, both fading out at the shoulders
+    const fold = Math.sin(ang * 7) * 0.013 * depth + Math.sin(ang * 13 + 1.7) * 0.006 * depth;
+    const r = Math.hypot(nx, nz);
+    const k = r > 1e-6 ? (r + fold) / r : 1;
+    p.setXYZ(i, nx * k, y, nz * k);
+  }
   g.computeVertexNormals();
-  const hood = new THREE.TorusGeometry(0.15, 0.065, 8, 18, Math.PI * 1.5);
+  const hood = new THREE.TorusGeometry(0.15, 0.065, 10, 24, Math.PI * 1.5);
   hood.rotateX(Math.PI / 2); hood.rotateY(Math.PI * 0.75); hood.translate(0, 0.02, -0.02);
   // a gold hem rolled round the bottom edge — the one trimmed-cape detail that reads from behind
-  const trim = new THREE.TorusGeometry(0.452, 0.015, 6, 28);
+  const trim = new THREE.TorusGeometry(0.462, 0.014, 8, 40);
   trim.rotateX(Math.PI / 2); trim.translate(0, -0.772, -0.049);
   kit.cloak = g; kit.hood = hood;
   kit.trim = trim;                     // 骨董堂斗篷下摆的金边（新增）
@@ -243,21 +255,46 @@ function cloakGeo() {
 }
 function hatGeo() {
   if (kit.hat) return kit.hat;
-  const cone = new THREE.ConeGeometry(0.17, 0.46, 14, 6, true);
+  const cone = new THREE.ConeGeometry(0.17, 0.46, 32, 12, true);
   const p = cone.attributes.position;
-  for (let i = 0; i < p.count; i++) { const y = p.getY(i) + 0.23, k = Math.max(0, y / 0.46); p.setX(i, p.getX(i) - k * k * 0.12); p.setY(i, y); }
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) + 0.23, k = Math.max(0, y / 0.46); p.setX(i, p.getX(i) - k * k * 0.14); p.setY(i, y); }
   cone.computeVertexNormals();
-  const brim = new THREE.CylinderGeometry(0.34, 0.36, 0.018, 24);
-  const band = new THREE.CylinderGeometry(0.172, 0.176, 0.05, 18, 1, true); band.translate(0, 0.035, 0);
+  // the brim droops and lifts unevenly instead of sitting as a flat disc
+  const brim = new THREE.CylinderGeometry(0.34, 0.36, 0.018, 48, 3);
+  const bp = brim.attributes.position;
+  for (let i = 0; i < bp.count; i++) {
+    const x = bp.getX(i), z = bp.getZ(i), y = bp.getY(i);
+    const r = Math.hypot(x, z);
+    if (r < 0.02) continue;
+    const ang = Math.atan2(z, x);
+    const wave = Math.sin(ang * 3 + 0.7) * 0.016 + Math.sin(ang * 5 - 1.1) * 0.009;
+    bp.setY(i, y + wave * (r / 0.36));
+  }
+  brim.computeVertexNormals();
+  const band = new THREE.CylinderGeometry(0.172, 0.176, 0.05, 32, 1, true); band.translate(0, 0.035, 0);
   kit.hat = mergeGeometries([cone.toNonIndexed(), brim.toNonIndexed()], false);
   kit.hat.computeVertexNormals();
   kit.band = band;
-  const scarf = new THREE.CylinderGeometry(0.105, 0.115, 0.075, 16, 1, true, -Math.PI * 0.55, Math.PI * 1.1);
+  const scarf = new THREE.CylinderGeometry(0.105, 0.115, 0.075, 24, 1, true, -Math.PI * 0.55, Math.PI * 1.1);
   kit.scarf = scarf;
   const feather = new THREE.ConeGeometry(0.03, 0.34, 4); feather.scale(1, 1, 0.3); feather.rotateZ(-0.9); feather.translate(0.2, 0.12, -0.03);
   kit.feather = feather;
-  // a half-face cloth that covers the mouth and nose: the only thing a guild member puts on when they stop pretending
-  const mask = new THREE.CylinderGeometry(0.104, 0.113, 0.098, 16, 1, true, -Math.PI * 0.6, Math.PI * 1.2);
+  // a half-face cloth that covers the mouth and nose: the only thing a guild member puts on when they stop pretending.
+  // 32 segments with a few gathered folds, so it drapes rather than sitting on the face like a can.
+  // a cloth over mouth and nose only: 7.5 cm tall, sitting below the eye line, wider than deep
+  const mask = new THREE.CylinderGeometry(0.107, 0.112, 0.075, 32, 6, true, -Math.PI * 0.58, Math.PI * 1.16);
+  mask.scale(1.0, 1.0, 0.88);
+  const mp = mask.attributes.position;
+  for (let i = 0; i < mp.count; i++) {
+    const x = mp.getX(i), z = mp.getZ(i), y = mp.getY(i);
+    const ang = Math.atan2(z, x);
+    const r = Math.hypot(x, z);
+    const t = (y + 0.049) / 0.098;
+    const fold = (Math.sin(ang * 9) * 0.004 + Math.sin(ang * 17 + 0.6) * 0.002) * (1 - t * 0.5);
+    const k = r > 1e-6 ? (r + fold) / r : 1;
+    mp.setXYZ(i, x * k, y, z * k);
+  }
+  mask.computeVertexNormals();
   kit.mask = mask;
   return kit.hat;
 }
@@ -271,7 +308,7 @@ function antiqueGeo() {
   const strap = new THREE.BoxGeometry(0.024, 0.09, 0.014); strap.translate(0, 0.055, 0);
   kit.pouch = mergeGeometries([bag.toNonIndexed(), bagLid.toNonIndexed(), strap.toNonIndexed()], false);
   kit.pouch.computeVertexNormals();
-  const box = new THREE.CylinderGeometry(0.088, 0.088, 0.03, 18);
+  const box = new THREE.CylinderGeometry(0.088, 0.088, 0.03, 28);
   const boxLid = new THREE.CylinderGeometry(0.092, 0.092, 0.012, 18); boxLid.translate(0, 0.024, 0);
   const boxBand = new THREE.TorusGeometry(0.089, 0.006, 5, 18).toNonIndexed(); boxBand.rotateX(Math.PI / 2);
   kit.box = mergeGeometries([box.toNonIndexed(), boxLid.toNonIndexed(), boxBand.toNonIndexed()], false);
@@ -282,22 +319,24 @@ export function dressRogue(actor, look) {
   const parts = [];
   try {
     cloakGeo(); hatGeo();
-    const cm = toon(look.cloak, { side: THREE.DoubleSide });
-    const cloak = new THREE.Group();
-    cloak.add(new THREE.Mesh(kit.cloak, cm), new THREE.Mesh(kit.hood, cm));
-    cloak.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    actor.attach(cloak, 'upperChest', { pos: [0, 0.16, -0.01] });
-    parts.push(cloak);
-    // 骨董堂斗篷下摆的金边（新增）
-    if (look.trim != null) {
-      const trim = new THREE.Mesh(kit.trim, toon(look.trim));
-      cloak.add(trim);
-      parts.push(trim);
+    // look.cloak === false: a full model that wears its own mantle, so nothing is hung here
+    if (look.cloak !== false) {
+      const cm = toon(look.cloak, { side: THREE.DoubleSide });
+      const cloak = new THREE.Group();
+      cloak.add(new THREE.Mesh(kit.cloak, cm), new THREE.Mesh(kit.hood, cm));
+      cloak.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      actor.attach(cloak, 'upperChest', { pos: [0, 0.16, -0.01] });
+      parts.push(cloak);
+      if (look.trim != null) {
+        const trim = new THREE.Mesh(kit.trim, toon(look.trim));
+        cloak.add(trim);
+        parts.push(trim);
+      }
     }
     if (look.mask != null) {
       // sits high enough that only the eyes clear it — 骨董堂 pulls the cloth up over the nose
       const mk = new THREE.Mesh(kit.mask, toon(look.mask, { side: THREE.DoubleSide }));
-      actor.attach(mk, 'head', { pos: [0, 0.052, 0.010], rot: [0.06, 0, 0] });
+      actor.attach(mk, 'head', { pos: [0, 0.026, 0.012], rot: [0.06, 0, 0] });
       parts.push(mk);
     }
     if (look.hat != null) {
