@@ -11,3 +11,8 @@ assets/_terrain_cache/
 
 # Personal visual references from local development
 docs/reviews/private-refs/
+art/nightgown/
+/*.glb
+/*.jpg
+sync.log
+sync-upstream.ps1
