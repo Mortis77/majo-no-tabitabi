@@ -18,6 +18,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { toonGradient, hookMaterial } from './mats.js';
 import { assetStat, mark, slice } from './boottime.js';
 import { makeCelMaterial, buildOutlines, smoothNormals, mergeFaceLines, mergeByMaterial, buildShadowProxy, hairBand, hairDarkTag, earPivots, setCelFix, CEL_FIX, buildSeeLines, SEE_LINES } from '../actors/celmat.js';
+import { retargetClipForAposeArms } from '../actors/apose-arms.js';
 import { bindFlightCloth } from '../actors/flight-cloth.js';
 import { HEROINE_ASSETS, outfitById, journeyOutfit } from '../data/outfits.js';   // wardrobe: every outfit of hers gets the flight cloth
 import { mergeCelParts } from '../actors/celmerge.js';
@@ -817,6 +818,16 @@ export function createAssets(G) {
       if (info.clipsFrom && !g._merged && depsOf(id).every((c) => gltfs.has(c))) {
         g._merged = true;
         for (const src of depsOf(id)) { const s = gltfs.get(src); if (s) g.animations = g.animations.concat(s.animations); }
+      }
+      // A-pose 绑骨干的角色（骨董堂四个）：库剪辑按 T-pose 创作，手臂骨要补固定偏移。
+      // 剪辑是共享的，所以按角色克隆一份再改，不动别的角色。
+      if (manifest[id]?.aposeArms) {
+        if (!g._aposeClips) g._aposeClips = (g.animations || []).map((c) => {
+          const cc = c.clone();
+          retargetClipForAposeArms(cc);
+          return cc;
+        });
+        return g._aposeClips;
       }
       return g.animations || [];
     },

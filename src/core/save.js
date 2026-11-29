@@ -77,14 +77,12 @@ export const defaultSettings = () => ({ master: 0.8, music: 0.6, sfx: 0.85, sens
   // sprint ('hold' = keep Shift down, 'toggle' = press once to latch; src/player/player.js readInput)
   sprintMode: 'hold',
   // touch controls (src/ui/touch.js): 'auto' = on phones / tablets; button size and opacity; drag-to-look speed
-  // key rebinding (src/ui/panels.js): action -> the one code the player picked; empty = every key stays at its default
-  keys: {},
-  // 疾跑 ('hold' = keep Shift down, 'toggle' = press once to latch; src/player/player.js readInput)
-  sprintMode: 'hold',
-  // touch controls (src/ui/touch.js): 'auto' = on phones / tablets; button size and opacity; drag-to-look speed
   touch: 'auto', touchSize: 1, touchAlpha: 0.8, touchSens: 1,
   // phones / tablets: true = never render fewer than 1080 lines (dynamic resolution only sheds scene cost; core/boot.js)
-  keep1080: false });
+  keep1080: false,
+  // adult content (src/player/player.js arousal meter, the guild's smoke and charm): false = the whole line is inert —
+  // nothing builds the meter, no face/voice reaction, no movement penalty. Its own switch, apart from the display options.
+  mature: true });
 
 function deepMerge(base, extra) {
   if (!extra || typeof extra !== 'object') return base;

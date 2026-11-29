@@ -119,6 +119,19 @@ export default {
     painting: '墨迹未干……',
     stampCount: '{n} 枚',
     roadAhead: '前方的路，还没有写进手记。',
+    // 骨董堂三个营地的地图标注（camps.js 的 antique_* 点位）
+    camp: {
+      antique_stall: '骨董堂·古玩摊',
+      antique_den: '骨董堂·老巢',
+      antique_guild: '骨董堂·总会',
+      antique_grove: '骨董堂·林间货栈',
+      antique_dell: '骨董堂·谷底仓',
+      antique_quarry: '骨董堂·废石场',
+      antique_hollow: '骨董堂·北坳',
+      antique_ruin: '骨董堂·旧墟',
+      antique_ridge: '骨董堂·南岭哨',
+    },
+    legendCamp: '骨董堂营地',
   },
   journal: {
     quests: '托付',
@@ -205,6 +218,9 @@ export default {
     shake: '画面震动',
     cinematic: '演出镜头',
     hints: '按键提示',
+    // 成人内容单独一段：关掉以后骨董堂的迷情烟雾与催情魔法完全不起作用
+    content: '内容',
+    mature: '成人内容',
     lang: '语言',
     on: '开',
     off: '关',

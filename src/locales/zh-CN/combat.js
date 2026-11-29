@@ -18,6 +18,7 @@ export default {
     paper: '流浪书页', blob: '泥沼团', blob_small: '小泥团', wolf: '荒原狼', moth: '啄星蝠', wisp: '迷路的灯火', golem: '隘口石卫',
     caster: '拦路魔法使', nest: '荆棘巢', froststag: '霜角鹿', embersnake: '余烬蛇', raider: '黑帚强盗', thief: '扒手魔女',
     antiquarian: '骨董堂掮客',
+    antq_a: '骨董堂伙计', antq_b: '骨董堂学徒', antq_c: '骨董堂掌眼', antq_d: '骨董堂打手',
     // the page trials' guardians (src/gameplay/wilds-pages.js)
     pg_wind: '卷页守灵', pg_thunder: '引雷幻影', pg_fire: '烛焰蛇', pg_earth: '沉碑石卫', pg_water: '睡莲泥灵', pg_ice: '止泉霜鹿',
   },
@@ -35,6 +36,10 @@ export default {
     raider: '骑着涂黑扫帚的强盗，专门在空中拦截旅人。打掉他的扫帚，他就只能在地上挨揍了。',
     thief: '手脚很快的年轻魔女，偷了东西就骑扫帚逃。追上去，打中她，钱袋就会掉下来。',
     antiquarian: '挂着「骨董堂」招牌的古玩商，收东西也顺手牵羊。平时和镇民没两样，一当着他们的面施法就翻脸。他们的糖果让人左右不分，那只香盒更麻烦——闻久了站都站不稳。',
+    antq_a: '干杂活的，短袍外搭一片披肩，腰间别着短刃。堂里最不值钱也最勤快的一档。',
+    antq_b: '学徒。兜帽斗篷底下永远压着一卷纸，钱袋挂得比人还显眼——她还没学会收着。',
+    antq_c: '掌眼的。围裙口袋塞满各家寄卖的小玩意，也是她记数的依据。手上缠着护腕，那不是为了干活。',
+    antq_d: '打手。盘扣夹克、下摆很长的旧衣，腰间一串小瓶和铜环，笑起来能看见尖利的东西——堂里出面的活儿都归她。',
   },
   elite: {
     greymane: '「灰鬃」', mossback: '「苔背」', whitecrown: '「白冠」', crowfeather: '「鸦羽」', redthroat: '「赤喉」',

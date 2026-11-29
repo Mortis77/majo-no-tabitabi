@@ -17,6 +17,7 @@ import { createMechanics } from './mechanics.js';
 import { createWilds } from './wilds.js';   // the open country's discovery loop (stray stars, landmark puzzles, ring courses)
 import { createErrands } from './errands.js';   // roadside errands given by travellers at the landmarks
 import { createOnboarding } from './onboarding.js';   // the rest of the onboarding, taught in context (coach card)
+import { antiquarianCampMarkers } from '../combat/antiquarian-map.js';
 
 const api = {};
 let L = null, PK = null, CO = null, RA = null, ME = null;
@@ -285,7 +286,7 @@ export const gameplaySystem = {
     PK.init();
     initShops();
     if (G.ui?.providers) {
-      G.ui.providers.mapMarkers = () => (G.wilds?.markers?.() || []).concat(G.errands?.markers?.() || []);   // the story replaces this and adds its own
+      G.ui.providers.mapMarkers = () => (G.wilds?.markers?.() || []).concat(G.errands?.markers?.() || [], antiquarianCampMarkers());   // the story replaces this and adds its own
       G.ui.providers.items = itemsProvider;
       G.ui.providers.lore = loreProvider;
     }

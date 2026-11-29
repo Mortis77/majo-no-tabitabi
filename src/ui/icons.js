@@ -96,11 +96,6 @@ const ICONS = {
     + F('M7.4 13h9.2l-.6 5.6h-3.2L12 16.8l-.8 1.8H8z', 'fill="#2e2a44"')
     + F('M6.4 12.6h11.2l-.8 2-1.4-.9-1.7 1-1.7-1-1.7 1-1.7-1-1.4.9z', 'fill="#c2a8dc"')
     + C(9.2, 7.8, .55, 'fill="#e0b85a"') + C(14.8, 7.8, .55, 'fill="#e0b85a"') + C(19.4, 18.6, 1.5, 'fill="none" stroke="#d99bbd" stroke-width="1.1"'),
-  // 睡衣: plain white nightgown, long loose sleeves, a narrow band at the hem
-  outfit_nightgown: F('M12 3.3c-1 0-1.8.3-2.4.8L5.9 5.7 4.3 8.8l1.9 1.2.8-1.1-.9 9.5c1.9.6 3.9.9 5.9.9s4-.3 5.9-.9l-.9-9.5.8 1.1 1.9-1.2-1.6-3.1-3.7-1.6c-.6-.5-1.4-.8-2.4-.8z', 'fill="#f4efe6" stroke="#231f1d" stroke-opacity=".7" stroke-width=".8"')
-    + S('M10 4.7c.4.8.8 1.1 1.3 1.1s.9-.3 1.3-1.1', .7, 'stroke="#000" stroke-opacity=".35"')
-    + S('M7.7 7.4 6.9 17.9M16.3 7.4l.8 10.5', .6, 'stroke="#000" stroke-opacity=".22"')
-    + F('M6.6 17.9c1.7.55 3.5.8 5.4.8s3.7-.25 5.4-.8l.15 1.15c-1.75.55-3.6.8-5.55.8s-3.8-.25-5.55-.8z', 'fill="#e2d8cd"'),
 };
 const ALIAS = {
   burning: 'fire', wet: 'water', frozen: 'ice', shocked: 'thunder', mana: 'spirit', life: 'heart', hp: 'heart',

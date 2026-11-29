@@ -416,15 +416,19 @@ function exposeRange(e) {
   return ANTIQ_CLOSE * (witch ? ANTIQ_WITCH : 1) * (e.sightMul ?? 1);
 }
 
-/** 只有穿魔女袍（outfit 'elaina'）才会被认出来；日常衣、泳装、睡衣都只是路人，可以照常搭话买东西。 */
+/** 只有穿魔女袍（outfit 'elaina'）才会被认出来；日常衣、泳装都只是路人，可以照常搭话买东西。 */
 function wearingWitchRobe(P) { return !!P && P.outfit === 'elaina'; }
+
+/** 骨董堂的四个"露脸"成员：完整模型（混元 3D 生成），自带行头，不再叠程序化蒙面。 */
+const ANTQ_FULL = ['antq_a', 'antq_b', 'antq_c', 'antq_d'];
 
 function expose(e, quiet) {
   const D = e.data;
   if (D.exposed) return;
   D.exposed = true;
-  // only the mask and the props: no cape, no hat, no wand
-  dress(e, 'antiquarian');
+  // only the mask and the props: no cape, no hat, no wand.
+  // 四个完整模型本身穿的就是骨董堂行头，翻脸时不需要再挂蒙面
+  if (!ANTQ_FULL.includes(e.type)) dress(e, 'antiquarian');
   gesture(e, 'cast_raise');
   G.fx?.burst('charge_done', e.centerOut(_v), { color: 0xc9a227, scale: 0.9 });
   G.fx?.ring(_w.copy(e.pos), { color: 0xc9a227, radius: 1.3, dur: 0.7, intensity: 1.5, thickness: 0.08 });
@@ -641,6 +645,34 @@ export function installRogues(TYPES) {
     },
     think: antiquarianThink,
   };
+  // 骨董堂的四个可见成员（混元 3D 生成的完整模型，见 assets/manifest.json 的 antq_gen_*）。
+  // 它们一出生就穿着堂里的行头，所以不做"伪装→翻脸换装"，但破防逻辑和掮客一样：
+  // 没被识破前照常闲逛，玩家当面施法才敌对。
+  const ANTQ_FOUR = {
+    antq_a: { asset: 'antq_gen_a', hp: 130, height: 1.53, radius: 0.44, speed: 3.6, poise: 36, drops: { stardust: [6, 10], heart: 0.4 } },
+    antq_b: { asset: 'antq_gen_b', hp: 90, height: 1.44, radius: 0.40, speed: 3.4, poise: 28, drops: { stardust: [5, 8] } },
+    antq_c: { asset: 'antq_gen_c', hp: 165, height: 1.48, radius: 0.50, speed: 3.0, poise: 42, drops: { stardust: [7, 11], heart: 0.5 } },
+    antq_d: { asset: 'antq_gen_d', hp: 205, height: 1.55, radius: 0.52, speed: 3.2, poise: 48, drops: { stardust: [8, 12], heart: 0.5 } },
+  };
+  for (const [id, look] of Object.entries(ANTQ_FOUR)) {
+    TYPES[id] = {
+      humanoid: true, asset: look.asset, hp: look.hp, radius: look.radius, height: look.height,
+      speed: look.speed, sight: ANTIQ_CLOSE, material: 'flesh', ranged: true,
+      drops: look.drops, poise: look.poise, staggerT: 1.1, cfg: { range: [2, 5] },
+      onSpawn(e) {
+        // 完整模型自带配色，不再套 tint
+        e.dir = new THREE.Vector3(0, 0, 1);
+        Object.assign(e.data, {
+          exposed: false, home: { x: e.pos.x, z: e.pos.z }, wanderT: 0, wanderYaw: Math.random() * TAU,
+          candyCd: 1.5 + Math.random() * 2, smokeCd: 3 + Math.random() * 3, smoke: null,
+          charmCd: 8 + Math.random() * 5, arouseT: 0, arouseMeter: 0,
+        });
+        e.arouseBySpell = (sec = 5) => { e.data.arouseT = Math.max(e.data.arouseT || 0, sec); };
+        e.mercyFloor = 25;
+      },
+      think: antiquarianThink,
+    };
+  }
   // the stagger of a mounted rider throws him off the broom too
   G.events.on('enemy:stagger', ({ enemy }) => { if (enemy?.type === 'raider') knockOff(enemy); });
 }

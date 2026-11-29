@@ -821,7 +821,7 @@ export function createHud(root) {
       // 兴奋度条（隐藏条，只在这里露一个圆环）
       const db = G.player?.debuffs?.();
       const ar = Math.max(0, Math.min(100, db?.arousal || 0));
-      const arOn = ar > 0 || (db?.climax || 0) > 0;
+      const arOn = G.settings?.mature !== false && (ar > 0 || (db?.climax || 0) > 0);
       if (arousEl._on !== arOn) { arousEl._on = arOn; arousEl.classList.toggle('on', arOn); }
       if (arousEl._p !== ar) { arousEl._p = ar; arousEl.style.setProperty('--p', String(Math.round(ar))); }
       if (arousEl._cx !== (!!db?.climax)) { arousEl._cx = !!db?.climax; arousEl.classList.toggle('climax', !!db?.climax); }

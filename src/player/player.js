@@ -100,6 +100,9 @@ function build() {
   S.sprintOn = false; S.autoFwd = false;   // sprint-toggle latch / auto-forward latch (both set in readInput)
   P._S = S;
 
+  /** 成人内容开关（设置里单独一项）：关掉以后这条线完全不参与 —— 不累积、不减速、不出表情，道具也穿不上。 */
+  P.matureOn = () => G.settings?.mature !== false;
+
   // ---- character ----
   const ACTOR_OPTS = { castShadow: true, fidgets: true, footGround: (x, z) => W.groundAt(x, z, P.pos.y + 0.6) };
   let rig = createActor(akariId(), ACTOR_OPTS);   // `let`: the wardrobe swaps it (setRig below)
@@ -158,7 +161,7 @@ function build() {
     },
     /** 迷情烟雾: put her into the 发情 state — the hidden meter then builds by itself. Returns true if this was the first dose. */
     arouse() {
-      if (P.dead || S.climaxT > 0) return false;
+      if (G.settings?.mature === false || P.dead || S.climaxT > 0) return false;
       S.smokeT = 0.15;                    // 每帧由烟雾刷新：这一帧她确实在烟里，倍率判定要用
       S.arouseFrom = 'smoke';             // 迷情
       const fresh = S.arousal <= 0;
@@ -180,13 +183,14 @@ function build() {
     },
     /** 催情魔法命中：接下来 sec 秒内兴奋度 +15/s（与骨董堂原版同一效果）。 */
     arouseBySpell(sec = 5) {
-      if (P.dead || S.climaxT > 0) return false;
+      if (G.settings?.mature === false || P.dead || S.climaxT > 0) return false;
       S.spellArouseT = Math.max(S.spellArouseT, sec);
       S.arouseFrom = 'spell';
       return true;
     },
     /** 情趣道具穿脱：'egg' | 'clamp'。返回当前是否穿着。 */
     setGear(kind, on) {
+      if (G.settings?.mature === false) return false;
       if (kind === 'egg') { S.itemEgg = !!on; if (!on) S.itemEggOn = false; return S.itemEgg; }
       if (kind === 'clamp') { S.itemClamp = !!on; return S.itemClamp; }
       return false;
@@ -204,7 +208,7 @@ function build() {
       let n = 0;
       for (const e of G.combat?.enemies || []) {
         if (!e || e.dead || e.team === 'player') continue;
-        if (e.type !== 'antiquarian') continue;
+        if (e.type !== 'antiquarian' && !String(e.type).startsWith('antq_')) continue;
         if (Math.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z) > radius) continue;
         e.arouseBySpell?.(5);
         n++;
@@ -1050,6 +1054,8 @@ export const playerSystem = {
     S.castT = Math.max(0, S.castT - dt);
     S.arousalMsgT = Math.max(0, S.arousalMsgT - dt);
     S.smokeT = Math.max(0, S.smokeT - dt);
+    // 中途把成人内容关掉：立刻收干净，别让她还挂着减速或失控
+    if (G.settings?.mature === false && (S.arousal > 0 || S.climaxT > 0 || S.spellArouseT > 0 || S.itemEgg || S.itemClamp)) P.clearArousal();
     if (S.climaxT > 0) {
       S.climaxT -= dt;
       P.vel.x = damp(P.vel.x, 0, 5, dt); P.vel.z = damp(P.vel.z, 0, 5, dt);
@@ -1058,7 +1064,7 @@ export const playerSystem = {
         S.arousal = Math.max(0, S.arousal * 0.5);   // the meter drops by half: still 发情, but she can move again
         G.ui?.toast?.(t('combat.antiquarian.climaxOver'), { dur: 2.4 });
       }
-    } else if (S.smokeT > 0 || P.onBroom || S.spellArouseT > 0 || S.itemEgg || S.itemClamp) {
+    } else if (G.settings?.mature !== false && (S.smokeT > 0 || P.onBroom || S.spellArouseT > 0 || S.itemEgg || S.itemClamp)) {
       const inSmoke = S.smokeT > 0;
       const moving = !P.onBroom && Math.hypot(P.vel.x, P.vel.z) > 0.6;
       // 骑扫帚：常态 +0.1/s；人还在烟里时这一项 ×10。烟雾本身另计：基础 +1/s，走动 +2，施法 +10

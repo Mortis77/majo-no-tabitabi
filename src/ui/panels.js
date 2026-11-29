@@ -119,6 +119,9 @@ function settingRows() {
       { k: 'look', label: 'ui.settings.look', type: 'choice', opts: () => ['soft', 'vivid'].map((v) => ({ v, l: t('ui.settings.lookOpt.' + v) })) },
       ...(mobileDevice() ? [{ k: 'keep1080', label: 'ui.settings.keep1080', type: 'toggle' }] : []), // phones: never below 1080 lines
       { k: 'shake', label: 'ui.settings.shake', type: 'toggle' }, { k: 'cinematic', label: 'ui.settings.cinematic', type: 'toggle' }, { k: 'hints', label: 'ui.settings.hints', type: 'toggle' }] },
+    // adult content: its own section so it is never mixed into the display options. Off = the guild's smoke and charm
+    // do nothing at all (no meter, no reaction, no penalty).
+    { head: 'ui.settings.content', rows: [{ k: 'mature', label: 'ui.settings.mature', type: 'toggle', note: true }] },
   ];
   // touch screens: their own section (button size / opacity / drag-to-look) instead of the mouse speed and the key list
   const touchRows = touchSettingRows();
