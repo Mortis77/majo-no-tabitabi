@@ -24,9 +24,8 @@ extends SkeletonModifier3D
 ##    by moving the wrist, and two hands (with the prop) closer than HAND_GAP are moved apart the cheapest way. Hands
 ##    held together rest on `body_rest` (less of the swing, so the cloth gives way to them) and the other sleeve is open
 ##    past its cuff. The player supplies relaxed and raised grips before separation. Other girl rigs can still use
-##    a clasp when both hands are empty. The cast's clasped gestures (`clasped`) curl
-##    the free fingers and lay the right hand over the left the same way (listen also draws the wrists together
-##    sideways and folds the thumbs, `clasp_draw`).
+##    a clasp when both hands are empty. Dialogue uses relaxed fingers and a single speaking hand
+##    before the same garment, sleeve and hand separation as locomotion.
 
 ## weights 0..1, set by the Actor every frame (damped there)
 var w := {"idle": 0.0, "walk": 0.0, "run": 0.0, "air": 0.0, "land": 0.0}
@@ -47,11 +46,8 @@ var body_env := PackedFloat32Array()
 ## together rest on (the skirt and coat chains give way to the hand colliders, so the hands lie by the cloth, in a coat's
 ## front opening, instead of a swing's width off it)
 var body_rest := PackedFloat32Array()
-## 0..1: a cast gesture with the hands clasped in front (the Actor: listen, shy): one hand over the other, fingers curled
+## The shy gesture alone brings the hands together over the skirt.
 var clasped := 0.0
-## 0..1: of a clasped gesture, how much the wrists are drawn together sideways and the thumbs folded (the Actor: listen,
-## whose clip holds the hands apart)
-var clasp_draw := 0.0
 ## the other arm's sleeve for a hand on it (folded arms): capsule radii of the upper arm and the forearm (Actor)
 var arm_r := Vector2(0.05, 0.045)
 ## and at its cuff (the forearm's sleeve widens to it toward the wrist): at least arm_r.y * CUFF (Actor)
@@ -81,12 +77,9 @@ const CLASP_ARM := 0.99    # the wrists at most this share of the arm's length f
 const CLASP_KEEP := 0.06   # m: while the right wrist stays this near where the layout put it, each hand may lie in
                            # the other's sleeve opening (the wand in front of it); pushed further, the sleeves count
 var _clasp_on := 0.0       # the hands-together's weight this frame
+var _rest_blend := 0.0
 var _rw := 0.0             # how much the hands rest on body_rest this frame (hands together) instead of body_env
-const CURL := Vector3(30.0, 45.0, 30.0)   # deg: a clasped hand's fingers curled more at joints 1, 2 and 3
-const CURL_THUMB := Vector3(0.0, 30.0, 35.0)   # deg: and its thumb at joints 2 and 3, across the palm (not pointing)
-const CLASP_SIDE := 0.07                  # m: a clasped gesture's wrists at most this far apart sideways
 const CURL_GAP := 0.008                   # m: and the hands kept this much further apart (see _lines)
-var _curl_ax := PackedVector3Array()      # each finger joint's curl axis in its own frame (2 hands x 5 fingers x 3)
 var _clasp_w := Vector3.ZERO   # where it put the right wrist (skeleton space)
 const HELD_CLEAR := 0.04   # m: a held prop's surface to the body, the clothes or a sleeve (its spring collider, which
                            # the skirt and coat chains feel, then stays clear of the chains inside the cloth)
@@ -272,19 +265,29 @@ func _process_modification_with_delta(dt: float) -> void:
 		_ground_pose(sk)
 		if motion:
 			motion.hands(self, sk)
+	elif cast_idle > 0.001 and not _holding(0) and not _holding(1):
+		_dialogue_stance(sk, cast_idle * stand)
 	if hands:
 		_rw = clampf(maxf(_clasp_on, clasped), 0.0, 1.0) if body_rest.size() == body_env.size() else 0.0
 		# Relax the swing allowance at a standstill. Do not lose the
 		# underlying cloth shape or the satchel in the rest profile.
 		if motion and body_rest.size() == body_env.size():
 			_rw = maxf(_rw, 0.86 * maxf(motion.carry, motion.relaxed))
-		if clasped * stand > 0.01:
-			_curl(sk, clasped * stand, clasp_draw * stand)
-		_torso(sk)
 		var rr = reach.R
 		var rl = reach.L
-		if clasp_draw * stand > 0.01 and (rr == null or rr.w < 0.01) and (rl == null or rl.w < 0.01):
-			_clasp_cast(sk, clasp_draw * stand)
+		_rest_blend = maxf(motion.carry, motion.relaxed) if motion else 0.0
+		var mix := _conversation.dot(Vector4.ONE)
+		if mix > 0.001 and rr == null and rl == null and not _holding(0) and not _holding(1):
+			var k := minf(1.0, mix) * stand
+			var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+			if cam:
+				k *= 1.0 - smoothstep(HANDS_NEAR - 3.0, HANDS_NEAR, cam.global_position.distance_to(sk.global_position))
+			if body_rest.size() == body_env.size():
+				_rw = maxf(_rw, k)
+				_rest_blend = maxf(_rest_blend, k)
+			_dialogue_arm(sk, true, k, clasped / mix, _conversation.z / mix)
+			_dialogue_arm(sk, false, k, clasped / mix, _conversation.w / mix)
+		_torso(sk)
 		if rr == null or rr.w < 0.01:
 			_hand_off(sk, true, stand)
 		if rl == null or rl.w < 0.01:
@@ -431,64 +434,133 @@ func _env_at(x: float, y: float) -> float:
 	return body_rest[i] if body_rest.size() == body_env.size() else body_env[i]
 
 
-## A clasped gesture's free hands (not holding a prop) curled: CURL at each finger joint by weight k, toward the palm
-## (VRoid rest: fingers out along X, palms down), and CURL_THUMB at the thumb's by weight kt, across the palm toward
-## the middle finger's root.
-func _curl(sk: Skeleton3D, k: float, kt: float) -> void:
-	if _curl_ax.size() != 30:
-		_curl_ax.resize(30)
-		for h in 2:
-			var hb := _hbR if h == 0 else _hbL
-			for f in 5:
-				var o := 4 + 3 * f
-				for j in 3:
-					_curl_ax[15 * h + 3 * f + j] = Vector3.ZERO
-					var b := hb[o + j]
-					var b0 := hb[o + j - 1] if j == 2 else b               # the last joint bends as the one before it
-					var b1 := hb[o + j + 1] if j < 2 else b
-					if b < 0 or b0 < 0 or b1 < 0:
-						continue
-					var d := sk.get_bone_global_rest(b1).origin - sk.get_bone_global_rest(b0).origin
-					var to := Vector3.DOWN                                   # a finger: toward the palm (down)
-					if f == 0 and hb[2] >= 0:                                # the thumb: across the palm too, to
-						to = (sk.get_bone_global_rest(hb[2]).origin - sk.get_bone_global_rest(b).origin).normalized() \
-							+ Vector3.DOWN                                   # the middle finger's root
-					var a := d.cross(to)
-					if a.length_squared() > 1e-10:
-						_curl_ax[15 * h + 3 * f + j] = (sk.get_bone_global_rest(b).basis.inverse() * a).normalized()
-	for h in 2:
-		if _holding(h):
-			continue
-		var hb := _hbR if h == 0 else _hbL
-		for f in 5:
-			var c := CURL_THUMB if f == 0 else CURL
+## Cast feet stay planted across upper-body gesture changes.
+var cast_idle := 0.0
+## Listening, shy, speaking A and B. Keeping the four weights together lets a
+## speaker change hands without passing through the source clip's two raised fists.
+var _conversation := Vector4.ZERO
+var _loose: Array[Quaternion] = []
+const RELAXED := [Vector3(13, 18, 8), Vector3(18, 22, 12), Vector3(22, 28, 14), Vector3(29, 31, 17)]
+
+
+func conversation(state: String, dt: float) -> void:
+	var target := Vector4.ZERO
+	match state:
+		"listen": target.x = 1.0
+		"shy": target.y = 1.0
+		"talk": target.z = 1.0
+		"talk_b": target.w = 1.0
+	if target == Vector4.ZERO and _conversation == target:
+		return
+	if climbing or reach.R != null or reach.L != null or _holding(0) or _holding(1):
+		_conversation = Vector4.ZERO
+	else:
+		_conversation = _conversation.lerp(target, 1.0 - exp(-18.0 * dt))
+		if _conversation.distance_squared_to(target) < 0.00001:
+			_conversation = target
+	clasped = _conversation.y
+
+
+## An absolute finger pose shared with travel: adding curl to an already bent
+## imported hand would close the fist and leave just its thumb pointing out.
+func relax_hand(sk: Skeleton3D, right: bool, k: float, curl: float, tuck_thumb := false) -> void:
+	if k < 0.001:
+		return
+	if _loose.is_empty():
+		for j in 3:
+			_loose.append(Quaternion.from_euler(Vector3(0.10, 0.11, -0.18)))
+		for f in 4:
 			for j in 3:
-				var b := hb[4 + 3 * f + j]
-				var ax := _curl_ax[15 * h + 3 * f + j]
-				if b >= 0 and ax != Vector3.ZERO and c[j] > 0.0:
-					var w := kt if f == 0 else k
-					sk.set_bone_pose_rotation(b, sk.get_bone_pose_rotation(b) * Quaternion(ax, deg_to_rad(c[j]) * w))
+				var fan := (float(f) - 1.2) * 0.042 if j == 0 else 0.0
+				_loose.append(Quaternion.from_euler(Vector3(0.0, fan, -deg_to_rad(RELAXED[f][j]))))
+	var hb := _hbR if right else _hbL
+	for i in 15:
+		var bone := hb[i + 4]
+		if bone < 0:
+			continue
+		var q := _loose[i]
+		if i == 0 and tuck_thumb:
+			q = Quaternion.from_euler(Vector3(0.08, 0.31, -0.21))
+		if right:
+			q = Quaternion(q.x, -q.y, -q.z, q.w)
+		if i >= 3:
+			q = Quaternion.IDENTITY.slerp(q, curl)
+		sk.set_bone_pose_rotation(bone, sk.get_bone_pose_rotation(bone).slerp(q, k))
 
 
-## The cast's clasped gesture: the wrists drawn together sideways (her frame) to CLASP_SIDE apart at most, so one hand
-## lies over the other (_apart then lays the right one out over the left).
-func _clasp_cast(sk: Skeleton3D, k: float) -> void:
-	var hr := _hbR[0]
-	var hl := _hbL[0]
-	if hr < 0 or hl < 0:
+## The shared idle puts one foot far forward, as if bracing for a hit.
+## Narrow only a wide, planted cast stance. Restore both ankle orientations
+## after the knee solve and leave the player's terrain contacts alone.
+func _dialogue_stance(sk: Skeleton3D, k: float) -> void:
+	if reach.FR != null or reach.FL != null or _b.footL < 0 or _b.footR < 0 \
+			or _b.thighL < 0 or _b.thighR < 0 or _b.kneeL < 0 or _b.kneeR < 0:
 		return
-	var wr := _gpos(sk, hr)
-	var wl := _gpos(sk, hl)
-	var lat := _gpos(sk, _b.armL) - _gpos(sk, _b.armR)             # toward her left, from the shoulders
-	lat.y = 0.0
-	if lat.length_squared() < 1e-6:
+	var l := sk.get_bone_global_pose(_b.footL)
+	var r := sk.get_bone_global_pose(_b.footR)
+	var span := l.origin - r.origin
+	if absf(span.y) > 0.045:
 		return
-	lat = lat.normalized()
-	var over := (wl - wr).dot(lat) - CLASP_SIDE
-	if over <= 0.0:
+	var width := Vector2(span.x, span.z).length()
+	var weight := k * smoothstep(0.28, 0.42, width)
+	if weight < 0.001:
 		return
-	_wrist_to(sk, true, wr + lat * (over * 0.5 * k))
-	_wrist_to(sk, false, wl - lat * (over * 0.5 * k))
+	var step := (Vector3(span.x, 0.0, span.z) - Vector3(0.21, 0.0, 0.085)) * (0.5 * weight)
+	var hips := sk.get_bone_global_pose(_b.hips)
+	hips.origin.y += 0.021 * weight
+	sk.set_bone_global_pose(_b.hips, hips)
+	_dialogue_foot(sk, _b.thighL, _b.kneeL, _b.footL, l, -step, weight)
+	_dialogue_foot(sk, _b.thighR, _b.kneeR, _b.footR, r, step, weight)
+
+
+func _dialogue_foot(sk: Skeleton3D, thigh: int, knee: int, foot: int, ankle: Transform3D, step: Vector3, k: float) -> void:
+	_leg_two_bone(sk, thigh, knee, foot, ankle.origin + step, Vector3.BACK, k)
+	var planted := sk.get_bone_global_pose(foot)
+	planted.basis = ankle.basis
+	sk.set_bone_global_pose(foot, planted)
+
+
+## In skeleton space, keep the clip's shoulders, timing and emphasis. The
+## listener's arms hang beside the garment. Only the shy pose meets in front.
+## The speaking hand turns palm up as it rises, the other stays at rest.
+func _dialogue_arm(sk: Skeleton3D, right: bool, k: float, shy: float, speak: float) -> void:
+	var arm: int = _b.armR if right else _b.armL
+	var fore: int = _b.foreR if right else _b.foreL
+	var hand: int = _b.handR if right else _b.handL
+	if mini(arm, mini(fore, hand)) < 0:
+		return
+	var s := -1.0 if right else 1.0
+	var hip := _gpos(sk, _b.hips)
+	var a := _gpos(sk, arm)
+	var e := _gpos(sk, fore)
+	var h := _gpos(sk, hand)
+	var scale_arm := (a.distance_to(e) + e.distance_to(h)) / 0.408
+	if scale_arm < 0.01:
+		return
+	var beat := smoothstep(0.02, 0.27, (h.y - hip.y) / scale_arm)
+	var breath := sin(1.72 * _t + s * 0.64)
+	var side := clampf(cuff_r * 0.8, 0.04, 0.105)
+	var rest := Vector3(s * (0.154 + side), -0.029 - 0.007 * s, 0.063 + 0.012 * s + 0.008 * breath)
+	# The large bell sleeve and satchel sit higher on the right. Start
+	# outside them so the clearance pass need not straighten the arm.
+	var wide := smoothstep(0.075, 0.125, cuff_r) if motion else 0.0
+	rest += Vector3(0.064 * s, 0.068 - 0.021 * s, 0.042) * wide
+	var folded := Vector3(0.064 * s, 0.065 - 0.019 * s, 0.205 - 0.024 * s + 0.005 * breath)
+	var accent := Vector3(s * (0.164 + 0.04 * beat), 0.084 + 0.117 * beat, 0.201 + 0.058 * beat)
+	var offset := rest + (folded - rest) * shy + (accent - rest) * speak
+	var target := hip + offset * scale_arm
+	# Don't let a turned shoulder lock the elbow at full extension.
+	target = a + (target - a).limit_length(0.397 * scale_arm)
+	arm_toward(sk, arm, fore, hand, target, Vector3(0.50 * s, -0.8, -1.0), k)
+	var wrist := sk.get_bone_global_pose(hand)
+	var along := (wrist.origin - _gpos(sk, fore)).normalized()
+	var down := Vector3(-0.04 * s, -1.0, 0.15)
+	var front := Vector3(-0.29 * s, 0.12 * beat, 1.0)
+	var aim := down.lerp(Vector3(-0.64 * s, -0.55, 0.54), shy).lerp(front, speak)
+	var x := along.slerp(aim.normalized(), 0.52).normalized() * s
+	var y := Vector3(s, -speak * 0.98, -0.2 * shy).slide(x).normalized()
+	wrist.basis = wrist.basis.orthonormalized().slerp(Basis(x, y, x.cross(y)), k)
+	sk.set_bone_global_pose(hand, wrist)
+	relax_hand(sk, right, k, 1.14 + 0.04 * breath - 0.68 * speak, true)
 
 
 # ---- hands off the body --------------------------------------------------------------------------------------------
@@ -602,7 +674,7 @@ func _inside(p: Vector3, clear: float) -> Vector4:
 		return Vector4(0.0, 0.0, 0.0, -1.0)
 	var r := Vector2(d.x, d.z).length()
 	var radius := lerpf(body_env[i], body_rest[i], _rw) if _rw > 0.0 else body_env[i]
-	if motion and maxf(motion.carry, motion.relaxed) > 0.0 and body_rest.size() == body_env.size():
+	if _rest_blend > 0.0 and body_rest.size() == body_env.size():
 		# The baked envelope contains the maximum radius in each sector.
 		# Blend the widened neighbours around their centres to keep a slow
 		# wrist from dropping a whole cell at the bag or waistband.
@@ -615,7 +687,12 @@ func _inside(p: Vector3, clear: float) -> Vector4:
 		var s := u - floorf(u)
 		var down := lerpf(body_rest[lo + a], body_rest[lo + b], s)
 		var up := lerpf(body_rest[hi + a], body_rest[hi + b], s)
-		radius = lerpf(radius, lerpf(down, up, v - floorf(v)) + 0.006, maxf(motion.carry, motion.relaxed))
+		radius = lerpf(radius, lerpf(down, up, v - floorf(v)) + 0.006, _rest_blend)
+	# The trouser panels follow the upper legs. In the split idle their
+	# front corners can turn out beyond the hips' rest envelope.
+	if cast_idle > 0.0 and d.y < 0.0 and d.y > -0.27:
+		var thigh := smoothstep(0.0, 0.05, -d.y) * smoothstep(-0.27, -0.17, d.y)
+		radius = maxf(radius, 0.17 * thigh * cast_idle)
 	var need := radius + clear - r
 	if need <= 0.0:
 		return Vector4(0.0, 0.0, 0.0, need)

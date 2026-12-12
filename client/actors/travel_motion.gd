@@ -53,7 +53,6 @@ var _step := 0.0
 var _active := false
 var _apprentice := false
 var _fingers: Array[Quaternion] = []
-var _open: Array[Quaternion] = []
 var _body: Dictionary = {}
 
 
@@ -499,21 +498,16 @@ func _hand(sk: Skeleton3D, bone: int, axis: Vector3, knuckles: Vector3, amount: 
 ## Fitted to the four supplied right hands. The shaft passes between palm
 ## and middle phalanges. Index and thumb oppose, the little finger sits lower.
 const CLOSURE := [Vector3(50, 82, 42), Vector3(59, 84, 47), Vector3(56, 84, 49), Vector3(49, 85, 51)]
-const RELAXED := [Vector3(13, 18, 8), Vector3(18, 22, 12), Vector3(22, 28, 14), Vector3(29, 31, 17)]
 
 
 func _fit(m, sk: Skeleton3D) -> void:
 	_fingers.resize(15)
-	_open.resize(15)
 	for i in 15:
 		_fingers[i] = Quaternion.IDENTITY
-		_open[i] = Quaternion.IDENTITY
 	for f in 4:
 		for j in 3:
 			var i := 3 + f * 3 + j
 			_fingers[i] = Quaternion(Vector3.BACK, deg_to_rad(CLOSURE[f][j]))
-			var fan := (float(f) - 1.2) * 0.042 if j == 0 else 0.0
-			_open[i] = Quaternion.from_euler(Vector3(0.0, fan, -deg_to_rad(RELAXED[f][j])))
 	# The thumb starts on the inside of the wrist. Fit its three links
 	# in the rest hand frame, then store local rotations for reuse.
 	var parent := Basis.IDENTITY
@@ -527,7 +521,6 @@ func _fit(m, sk: Skeleton3D) -> void:
 		var aim: Vector3 = [Vector3(-35, -20, 19), Vector3(-14, -10, -20), Vector3(-12, 3, -13)][j]
 		_fingers[j] = m._from_to(ray, parent.inverse() * aim)
 		parent *= Basis(_fingers[j])
-		_open[j] = Quaternion.from_euler(Vector3(0.10, 0.11, -0.18))
 
 
 func _grasp(m, sk: Skeleton3D) -> void:
@@ -544,17 +537,4 @@ func _grasp(m, sk: Skeleton3D) -> void:
 
 
 func _relax(m, sk: Skeleton3D, k: float, right := false) -> void:
-	if k < 0.001:
-		return
-	if _open.is_empty():
-		_fit(m, sk)
-	for i in 15:
-		var bone: int = m._hbR[i + 4] if right else m._hbL[i + 4]
-		if bone < 0:
-			continue
-		var q := _open[i]
-		if right:
-			q = Quaternion(q.x, -q.y, -q.z, q.w)
-		if i >= 3:
-			q = Quaternion.IDENTITY.slerp(q, 1.0 - 0.58 * strike + 0.08 * breath)
-		sk.set_bone_pose_rotation(bone, sk.get_bone_pose_rotation(bone).slerp(q, k))
+	m.relax_hand(sk, right, k, 1.0 - 0.58 * strike + 0.08 * breath)

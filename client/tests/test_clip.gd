@@ -48,7 +48,9 @@ func run(t_) -> void:
 		combat.set_physics_process(live)
 		await _cast(outfit)
 		await _ride(outfit)
-	for id in ["fran", "elaina_mother", "saya"]:
+	# After the flight test, bring the player and camera to a standstill.
+	await _place(O, 0.0)
+	for id in ["fran", "elaina_mother", "elaina_father", "saya"]:
 		var a := Actor.create("char_" + id, "res://assets/web/models/journey/" + id + ".glb")
 		if a == null:
 			t.fail("cast model %s" % id)
@@ -524,7 +526,7 @@ func _place(p: Vector3, yaw: float) -> void:
 
 # ---- hands on the body (r19) ------------------------------------------------------------------------------------------
 
-const HAND_STATES := ["idle", "huff", "fold_arms", "listen", "shy", "think", "talk"]
+const HAND_STATES := ["idle", "huff", "fold_arms", "listen", "shy", "think", "talk", "talk_b"]
 const HERO_NOT := ["fold_arms"]   # a full-body loop her controller ends the next frame (nothing asks it of her)
 const FINGERS := ["Thumb", "Index", "Middle", "Ring", "Little"]
 var _hm: Array = []        # every skinned mesh of the actor: {name, V, idx, B, W, per, bb, bp, tag (1 left arm, 2 right), out}
@@ -634,6 +636,8 @@ func _hands_on(a, who: String, hero: bool) -> void:
 			for i in 300:
 				a.pose._process_modification_with_delta(1.0 / 60.0)
 			print("  [clip] perf pose (%s, %s): %.3f ms a frame" % [who, st, (Time.get_ticks_usec() - t0) / 300.0 / 1000.0])
+	if not hero:
+		await _conversation_feet(a, who)
 	a.stop("upper", 0.1)
 	a.play("idle")
 	_hsk.skeleton_updated.disconnect(_hsnap)
@@ -644,6 +648,29 @@ func _hands_on(a, who: String, hero: bool) -> void:
 		print("  [clip] %s wand: triangles crossed (body, clothes, the other hand) %d at worst (%s)" % [who, ww, ww_at])
 		t.ok(wand_samples >= 5, "%s holds the wand during magic" % who)
 		t.eq(ww, 0, "%s: the wand held in front (and in the gestures) passes through no body, cloth or other-hand triangle" % who)
+
+
+## In an actual conversation, an idle villager should neither brace like a
+## fighter nor slide the feet when a speaking gesture replaces listening.
+func _conversation_feet(a: Actor, id: String) -> void:
+	var previous: String = g.mode
+	g.mode = "talk"
+	a.stop("upper", 0.1)
+	a.play("idle")
+	await _ticks(35)
+	var b := a.pose._b
+	var left: Vector3 = _hgp[b.footL].origin
+	var right: Vector3 = _hgp[b.footR].origin
+	var gap := Vector2(left.x - right.x, left.z - right.z).length()
+	var drift := 0.0
+	a.play("talk", {"restart": true, "layer": "upper"})
+	for i in 36:
+		await t.physics_frame
+		drift = maxf(drift, maxf(left.distance_to(_hgp[b.footL].origin), right.distance_to(_hgp[b.footR].origin)))
+	print("  [clip] %s speaking stance %.3f m, ankle drift %.4f m" % [id, gap, drift])
+	t.ok(gap > 0.16 and gap < 0.28, id + " has relaxed footing in dialogue")
+	t.ok(drift < 0.015, id + " keeps both feet planted through a change of speaker")
+	g.mode = previous
 
 
 static func _armish(nm: String) -> bool:

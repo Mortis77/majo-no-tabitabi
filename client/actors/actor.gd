@@ -1304,10 +1304,12 @@ func _process(dt: float) -> void:
 	if pose:
 		pose.stand = move_toward(pose.stand, _stand_to(), dt * 4.0)
 		var gs: String = upper_state if upper_state != "" else current
-		var free_clasp: bool = pose.style == "" or (pose.motion != null and not pose._holding(0) and pose.reach.R == null and pose.reach.L == null)
-		var cl := 1.0 if gs in CLASPED and free_clasp else 0.0
-		pose.clasped = move_toward(pose.clasped, cl, dt * 4.0)   # only after the prop has cleared
-		pose.clasp_draw = move_toward(pose.clasp_draw, cl if gs in CLASP_DRAWN and not pose.motion else 0.0, dt * 4.0)
+		var quiet := current == "idle" or (current == "move" and _move_v * _ground_k < 0.1 and not busy)
+		if quiet and (upper_state == "" or upper_state == "nod") and (G.mode == "talk" or G.mode == "cutscene"):
+			gs = "listen"
+		pose.conversation(gs if quiet or current == "listen" else "", dt)
+		if pose.style == "":
+			pose.cast_idle = move_toward(pose.cast_idle, 1.0 if current == "idle" and not busy else 0.0, dt * 5.0)
 	if fidgets:
 		_fidget(dt)
 	if pose and pose.style != "":
@@ -1316,11 +1318,6 @@ func _process(dt: float) -> void:
 			pose.motion.advance(self, dt)
 	_face(dt)
 
-
-## Gestures with the hands clasped in front (ActorPose.clasped: one hand laid over the other, fingers curled).
-const CLASPED := ["listen", "shy"]
-## Of those, the ones whose clip holds the hands apart: drawn together and the thumbs folded (ActorPose.clasp_draw).
-const CLASP_DRAWN := ["listen"]
 
 ## The full-body states a person stands in (ActorPose keeps the hands out of the body there; walking too, fading out
 ## toward a run): not riding, sitting, kneeling, swimming, climbing, in the air or at work with a tool.
