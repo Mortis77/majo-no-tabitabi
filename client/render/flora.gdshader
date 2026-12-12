@@ -5,6 +5,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/botanical_lod.gdshaderinc"
 #include "res://render/cast_gate.gdshaderinc"
 
 uniform vec4 albedo : source_color = vec4(1.0);
@@ -19,6 +20,7 @@ uniform float leaf = 1.0;
 // same light): light() does too. But Godot's SSAO reads the normal buffer, where an inward normal buried the trunk
 // in its own occlusion (the web's GTAO works from depth alone): the buffer gets the outward normal (round 14)
 uniform bool solid = false;
+varying float v_plant_cut;
 varying float v_back;   // 1: a solid part's back face (its NORMAL turned out again; light() turns it back)
 // the baked world's instanced parts (Look._world_flora; web flora/material.js): the colour rule of the part and its maps
 uniform int inst_kind = 0;              // 1 flora (COLOR = vertex x tint c0, INSTANCE_CUSTOM = land c1), 2 site trees (no c0 / c1;
@@ -80,6 +82,9 @@ void vertex() {
 		float gust = 0.5 + 0.5 * sin(along / 140.0 * TAU - t * 0.9);
 		float bend = (0.4 + 0.6 * gust + 0.25 * sin(t * 0.8 + base.x * 0.13)) * mv_wind.z * sway * h * h * sway_h;
 		vec3 off_world = vec3(wd.x, 0.0, wd.y) * bend;
+		if (season_kind == 4 || season_kind == 1) {
+			off_world = botanical_sway(base, VERTEX.y, length(MODEL_MATRIX[1].xyz));
+		}
 		vec3 lw = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float fl = leaf * mv_wind.z * 0.03 * h * (sin(t * 4.1 + dot(lw, vec3(1.7, 1.1, 2.3))) + sin(t * 6.3 + dot(lw, vec3(-2.1, 1.9, 0.7))) * 0.5);
 		off_world += vec3(fl, fl * 0.6, -fl);
@@ -96,9 +101,13 @@ void vertex() {
 				: season_kind == 5 ? step(ih, v_season.x * 0.85) : 0.0;
 			if (gone > 0.0) VERTEX = vec3(0.0);
 		}
+		v_plant_cut = 0.0;
 		if (botanical_reach > 0.0 && PROJECTION_MATRIX[3][3] < 0.5 && (CAMERA_VISIBLE_LAYERS & MV_MIRROR_LAYERS) != 0u) {
-			float d = length(CAMERA_POSITION_WORLD - base);
-			VERTEX *= smoothstep(botanical_reach * 0.57, botanical_reach * 0.82, d);
+			float d = botanical_distance(CAMERA_POSITION_WORLD - base, m[1], season_kind);
+			// Keep the crown in place during the transition. Scaling an
+			// entire pine towards the ground exposed an empty trunk.
+			v_plant_cut = 1.0 - smoothstep(0.58, 0.84, d / botanical_reach);
+			if (v_plant_cut >= 1.0) VERTEX = vec3(0.0);
 		}
 		v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		v_col = COLOR.rgb;
@@ -114,6 +123,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (v_plant_cut > 0.0 && fract(52.982 * fract(dot(FRAGCOORD.xy, vec2(0.06711, 0.00584)))) < v_plant_cut) discard;
 	v_back = solid && !FRONT_FACING ? 1.0 : 0.0;
 	if (v_back > 0.5) NORMAL = -NORMAL;
 	if (mv_near_cut(VERTEX, FRAGCOORD.xy, mv_near.y)) discard;   // the follow camera's near fade (look.gdshaderinc)

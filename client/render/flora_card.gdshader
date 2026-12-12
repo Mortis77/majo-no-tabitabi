@@ -8,6 +8,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled, skip_vertex_transform;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/botanical_lod.gdshaderinc"
 #include "res://render/cast_gate.gdshaderinc"
 
 uniform vec4 albedo : source_color = vec4(1.0);
@@ -49,6 +50,7 @@ varying vec3 v_wp;
 varying vec3 v_col;    // the part colour (web vColor x vFCol)
 varying vec3 v_col2;   // the second colour (web vColor x vFCol2)
 varying vec4 v_season;   // winter at the tree, autumn, bare (crowns) / winter, the tree's hash
+varying float v_fixed_cut;
 varying float v_card;    // the card's hash
 varying vec3 v_ctr;      // the card centre (view space): its one shadow value (web VERT_BILL_WP)
 varying vec3 v_n0;       // the bake's own card normal (view space): that shadow value's offset (web VERT_BILL_WP)
@@ -75,6 +77,7 @@ void vertex() {
 	if (mv_cast_skip(MODEL_MATRIX, PROJECTION_MATRIX)) {   // a shadow pass this instance casts nothing in (cast_gate)
 		VERTEX = vec3(0.0);
 	} else {
+		v_fixed_cut = 0.0;
 		vec2 off = UV2;
 		vec3 centre = VERTEX - vec3(off, 0.0);
 		v_season = vec4(0.0);
@@ -137,19 +140,28 @@ void vertex() {
 		if (botanical_reach > 0.0 && PROJECTION_MATRIX[3][3] < 0.5 && (CAMERA_VISIBLE_LAYERS & MV_MIRROR_LAYERS) != 0u) {
 			// The nearby leaf blades supply the contour. Turn the remaining
 			// shaded core onto a stable branch plane, never a camera sprite.
-			float d = length(CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz);
-			float keep = 1.0 - smoothstep(botanical_reach * 0.57, botanical_reach, d);
+			float d = botanical_distance(CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz, MODEL_MATRIX[1].xyz, season_kind);
+			float keep = 1.0 - smoothstep(0.57, 0.92, d / botanical_reach);
+			// Fixed sails have zero UV2. Scaling a zero offset never removes them.
+			if (dot(UV2, UV2) < 0.000001) {
+				v_fixed_cut = keep;
+				if (keep >= 1.0) v.xyz = MODELVIEW_MATRIX[3].xyz;
+			}
 			float t = dot(centre, vec3(7.3, 2.1, -5.3));
 			vec3 u = vec3(cos(t), 0.0, sin(t));
 			float tilt = sin(t * 1.64) * 1.33;
 			vec3 w = vec3(-u.z * cos(tilt), sin(tilt), u.x * cos(tilt));
 			vec3 inner = mat3(MODELVIEW_MATRIX) * (u * off.x + w * off.y);
-			// Carry fixed sprays into the middle distance. Interleave a few
-			// facing clumps for cover as branches turn edge on.
-			float middle = (1.0 - smoothstep(44.0, 92.0, d)) * step(-0.3, sin(3.6 * t));
-			vec3 far_off = mix(vec3(off * sc, 0.0), inner * 1.09, middle);
-			v.xyz += mix(far_off, inner * (0.43 * smoothstep(0.23, 0.61, d / botanical_reach)), keep);
-			v.xyz += mat3(VIEW_MATRIX) * vec3(mv_wind.x, 0.0, mv_wind.y) * max(middle, keep) * mv_wind.z * (0.025 + 0.021 * sin(t + mv_wind.w * 2.22));
+			// Cant each spray along its own branch. Lift the two opposing
+			// corners on a diagonal so the middle distance has a folded edge.
+			float middle = 1.0 - smoothstep(59.0, 132.0, d);
+			float twist = off.x * off.y / max(length(off), 0.001);
+			inner += mat3(MODELVIEW_MATRIX) * cross(u, w) * twist * 0.58;
+			vec3 far_off = mix(vec3(off * sc, 0.0), inner * 1.13, middle);
+			v.xyz += far_off * (1.0 - keep);
+			vec3 motion = botanical_sway(MODEL_MATRIX[3].xyz, centre.y, length(MODEL_MATRIX[1].xyz));
+			motion += vec3(mv_wind.x, 0.0, mv_wind.y) * middle * mv_wind.z * sc * 0.017 * sin(t + mv_wind.w * 2.22);
+			v.xyz += mat3(VIEW_MATRIX) * motion;
 		} else {
 			v.xy += off * sc;
 		}
@@ -161,6 +173,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (v_fixed_cut > 0.0 && fract(52.982 * fract(dot(FRAGCOORD.xy, vec2(0.06711, 0.00584)))) < v_fixed_cut) discard;
 	if (mv_near_cut(VERTEX, FRAGCOORD.xy, mv_near.y)) discard;   // the follow camera's near fade (look.gdshaderinc)
 	vec4 c = albedo;
 	if (tex_mode > 0) {

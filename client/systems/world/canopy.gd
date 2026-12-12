@@ -28,8 +28,8 @@ func _lobe(c: Vector3, r: Vector3, seed: float, kind: float, lift: float) -> voi
 	for i in SIDES:
 		var a := TAU * float(i) / SIDES + seed
 		var d := Vector3(cos(a), 0.0, sin(a))
-		var y := 0.17 * sin(3.0 * a + seed)
-		var p := c + r * (d * (0.98 + 0.11 * sin(2.0 * a + seed)) + Vector3.UP * y)
+		var y := 0.22 * sin(3.0 * a + seed) - (0.16 if kind == 1.0 and i % 2 == 0 else 0.0)
+		var p := c + r * (d * (0.96 + 0.14 * sin(2.0 * a + seed) + 0.064 * cos(3.0 * a - seed)) + Vector3.UP * y)
 		_point(p, d + Vector3.UP * (0.28 + y), kind, (0.72 + y) * lift)
 		var j := start + 2 + i
 		var k := start + 2 + (i + 1) % SIDES
@@ -55,17 +55,27 @@ func _build(row: Dictionary) -> ArrayMesh:
 		var j := 2 * i
 		var k := 2 * ((i + 1) % 3)
 		_indices.append_array(PackedInt32Array([j, k, j + 1, k, k + 1, j + 1]))
+	# Four seven-sided lobes plus the three-sided trunk use 62 triangles.
+	# Match the close silhouette before the forest takes over at distance.
 	if row.def.far == "cone":
-		for i in 3:
-			var width := 1.0 - i * 0.19
-			_lobe(c + r * Vector3(0, -0.8 + i * 0.48, 0), r * Vector3(width, 0.86, width),
-				phase + i * 1.71, 1.0, 0.78 + i * 0.15)
+		for i in 4:
+			var width := 1.0 - i * 0.213
+			var off := Vector3(0.049 * sin(i + phase), -0.77 + i * 0.43, 0.047 * cos(i + phase))
+			_lobe(c + r * off, r * Vector3(width, 0.63 - i * 0.037, width),
+				phase + i * 1.71, 1.0, 0.69 + i * 0.138)
 	else:
-		_lobe(c + Vector3.UP * (r.y * 0.16), r * Vector3(0.86, 0.88, 0.86), phase, 2.0, 1.12)
+		var willow: bool = row.id.begins_with("flora_willow")
+		var column: bool = row.id.contains("ginkgo") or row.id == "flora_birch"
+		var spread: bool = row.id in ["flora_oak", "flora_beech", "flora_broad3", "flora_apple"]
+		var width := 0.66 if column else 0.94 if spread else 0.81
+		_lobe(c + Vector3.UP * (r.y * 0.17), r * Vector3(width, 0.91, width), phase, 2.0, 1.13)
 		for i in 3:
 			var a := phase + TAU * i / 3
-			var off := Vector3(0.47 * cos(a), -0.22 + 0.16 * sin(3.7 * a), 0.47 * sin(a))
-			_lobe(c + off * r, r * Vector3(0.57, 0.62, 0.56), a, 2.0, 0.89 + 0.14 * cos(a))
+			var outward := 0.31 if column else 0.59 if spread else 0.47
+			var drop := -0.39 if willow else -0.11 + 0.29 * sin(3.7 * a)
+			var off := Vector3(outward * cos(a), drop, outward * sin(a))
+			var deep := 0.94 if willow else 0.43 if spread else 0.68
+			_lobe(c + off * r, r * Vector3(0.58, deep, 0.52), a, 2.0, 0.84 + 0.17 * cos(a))
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = _verts

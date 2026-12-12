@@ -22,7 +22,16 @@ void vertex() {
 		if (kind > 0.5) {
 			bool pine = INSTANCE_CUSTOM.w < 0.0;
 			kind = pine ? 1.0 : 2.0;
-			if (pine) VERTEX.y -= 0.51 * (1.0 - abs(VERTEX.y));
+			// Break up the even ridge line while keeping the rooted base
+			// and the existing eighteen-triangle outer envelope.
+			float bias = seed - 0.5;
+			if (pine) {
+				VERTEX.y -= 0.48 * (1.0 - abs(VERTEX.y));
+				VERTEX.xz *= 0.94 + 0.14 * bias;
+			} else {
+				VERTEX.y += dot(VERTEX.xz, vec2(0.39, -0.22)) * bias;
+				VERTEX.xz += vec2(bias, -bias) * max(VERTEX.y, 0.0) * 0.38;
+			}
 			VERTEX *= INSTANCE_CUSTOM.xyz * vec3(1.13, 1.0, 1.13);
 			VERTEX.y += cy;
 		} else {
@@ -61,6 +70,9 @@ void vertex() {
 	float mass = mv_lum(pigment);
 	pigment = mix(pigment, hue * mass, depth * 0.51 * leaf * (1.0 - mv_season.x));
 	pigment *= mix(1.0, 0.78 + 0.19 * patch, depth);
+	float underside = smoothstep(-0.28, 0.64, NORMAL.y);
+	vec3 planes = mix(vec3(0.74, 0.87, 1.05), vec3(1.16, 1.07, 0.88), underside);
+	pigment *= mix(vec3(1.0), planes, leaf * (0.75 - 0.38 * depth));
 	pigment *= UV.y * (0.9 + 0.18 * seed) * mix(vec3(1.0), wash, leaf);
 }
 

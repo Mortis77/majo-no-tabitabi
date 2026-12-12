@@ -5,40 +5,56 @@ still determines species, placements, story states and the palette. The far
 silhouettes are described in [Canopy](canopy.md). This pass uses original
 indexed geometry generated from the existing prototype data.
 
-## From a branch to a crown
+## Prototype coverage
 
-`systems/world/botany.gd` receives each 20-float instance block after terrain
-and site fixes. For a broadleaf prototype, `botanical_mesh.gd` subtracts the
-baked UV2 offsets to recover the branch tips. It seats each spray on the nearest
-piece of the original trunk and adds tapered joints, folded leaves, a midrib,
-secondary veins and lighter tips. The silhouettes include cleft maple leaves,
-ginkgo fans, pendulous willow shoots, conifer needles and fruit. The conifers
-keep the original boughs under the needle layer.
+The source of truth is the baked prototype catalogue. Every 20-float
+instance block arrives in `botany.gd` after terrain and site fixes. The
+current build has 24 trees, 18 plants and four wood props. Six site-tree
+crowns reuse their species templates. Ten secondary layers retain the
+same placements. An extra leaf layer hands off with its parent, while a
+solid bark layer remains. Apple, berry and gorse fruit or blossom parts
+each own a separate layer. Multi-part crops, pads and mushrooms have one
+owner each, independent of GLB node order.
 
-The same builder makes three kinds of wildflower clump, fern fronds with curled
-shoots and two reed stands. Wildflowers have a tapered stem, side shoots,
-leaves, buds, sepals, tilted petal cups and raised anthers. The prototype
-`flora_flower1` has 4 triangles in the source and 2,748 in the close mesh.
-The independent ring sprays have triangular stems and five triangles per
-petal nearby. The chapter-three flower sea keeps its story-controlled
-lifecycle and painted species. Its primary living flower folds at the rim.
+- In `botanical_mesh.gd`, UV2 offsets locate billboard centres. Fixed
+  leaves in a mixed crown have zero offsets. Sample them in local space
+  to recover their extent. Their original surfaces fade with the other
+  underlayers. Each tree has tapered root shoulders and branching joints.
+  Leaves include lobed oak, toothed birch, split maple, fan-shaped ginkgo,
+  drooping willow and folded oval profiles. A pine follows the top of its
+  own trunk, with descending whorls and a narrow terminal tuft.
+- Wildflowers have cupped petals, sepals, buds and anthers. Ferns have
+  alternating leaflets and croziers. Rushes have either seed heads or
+  loose panicles. Wheat has alternating grains and awns. Lavender has
+  whorled flowers. Pad radii come from connected islands in the imported
+  mesh so the outer rings survive. Water lilies drift as a group.
+- The first grass ring has a real midrib in every tier. High and ultra
+  use four segments, medium and low use three. The other rings share
+  tapered margins, wind, stem bending and shading. The wildflower rings
+  have seven-point near petal outlines and four-point distant outlines.
+  The chapter-three flower sea keeps its scripted five-point spent state.
+- The independent paths include the six ground-cover meshes, town and
+  window vegetation, rural flowers, cliff pines and distant forest hulls.
+  See [Atlas](atlas.md) and [Canopy](canopy.md).
 
 ## Streaming and rendering
 
-| Layer | High and ultra outer radius |
+| Layer | High and ultra horizontal radius |
 | --- | --- |
-| Field flowers, reeds, ferns | 11 m |
-| Shrubs and hedges | 16 m |
-| Conifer needles | 22 m |
-| Broadleaf trees | 27 m |
-| Ancient landmark | 63 m |
+| Wheat, lavender | 8 m |
+| Other small plants | 10 m |
+| Shrubs, hedges and fallen wood | 16 m |
+| Trees | 23 m plus 1.62 times the larger horizontal crown radius, clamped to 25–68 m |
 
-Medium uses 68% of those distances. Low retains the original baked flora.
-Detail shrinks toward its own branch or plant root through the outer 43% of
-the radius. In the middle distance a mixture of world-oriented and
-camera-facing sprays carries the silhouette. Distant trees, sun shadows and
-mirror passes retain the cheaper shapes. High and ultra also add a geometric
-ridge to the nearest ring of grass.
+Medium uses 74% and low 49% of those distances. A tree can extend its
+vertical range up to 2.35 times that radius for flybys. The CPU query
+and all three shaders share this ellipsoid. A tree's horizontal scale
+never increases the number of surrounding cells visited.
+`render/botanical_lod.gdshaderinc` keeps wind displacement consistent
+across the trunk, folds and distant crown. During the outer 29% of the
+range, detail shrinks about each bud while the source returns. In
+the middle distance the original textured sprays acquire a stable fold.
+The distant canopy, shadow and mirror passes keep lightweight meshes.
 
 A worker builds private packed arrays once per prototype from a snapshot of
 its mesh. The main thread publishes the resulting surface. Templates are
@@ -72,8 +88,10 @@ or saved changes to the terrain.
 
 Run `tools/test.sh --only=botany` and repeat with a real off-screen renderer
 for MultiMesh reads. The dummy renderer does not keep per-instance data.
-The GPU checks exercise the matching live tree, its falling copy and its
-colour and transform after restoration.
+The catalogue test registers every species and checks ownership, geometry
+budgets, real index ranges, finite positions and normals, masks and pad
+extent. GPU checks include the live tree, its falling copy and its colour
+and transform after restoration.
 
 ```sh
 tools/godot.sh --path . --fixed-fps 60 --resolution 1x1 --position -30000,-30000 \
@@ -90,22 +108,22 @@ the shade under the leaves, and the transition to the next distance band.
 
 ## Five fixed views
 
-One paired run at 1280 × 720 on Apple M5, Godot 4.7.2 Metal Forward+, high.
-The table shows the median GPU draw interval in milliseconds from
-`tools/perf/probe.gd` for 44 measured frames per view after warmup.
-The baseline at `fbaf88f` printed a ResourceLoader error on the first
-settle. Both runs completed all views. The new synchronous scan avoided
-that error. Treat small differences as noise, especially in the first view.
+One local comparison against `716512d`, using Godot 4.7.2 Metal Forward+
+at 1280 × 720, high quality, on Apple M5. The performance probe warmed
+each camera and measured 40 frames. Values are median GPU time in ms.
+Both runs visited the views in table order. Streaming, temperature and
+background load affect the results.
 
 | View | Before | After |
 | --- | ---: | ---: |
-| Meadow | 26.33 | 25.99 |
-| Wood | 48.44 | 50.45 |
-| Flowers | 47.26 | 48.23 |
-| City | 19.95 | 20.19 |
-| Water | 28.30 | 31.07 |
+| Wood | 50.13 | 56.07 |
+| Meadow | 28.99 | 31.37 |
+| Flowers | 49.02 | 51.76 |
+| City | 20.04 | 20.57 |
+| Water | 31.50 | 35.10 |
 
-Reported video memory in the wood grew from 904 to 1,007 MB. The recording
-uses fixed steps and can play at 60 fps independently of the draw cost.
-The take and performance probe reported three RefCounted objects at exit.
-The isolated Metal foliage test exited cleanly.
+The dense wood submitted 27.3 million primitives per frame, up from
+24.5 million. Expanding the range in all three axes had submitted
+37.2 million in the same view. Keep the distance calculation in the
+instance index and the shader include in sync. The probe reported
+three objects at shutdown on both builds.

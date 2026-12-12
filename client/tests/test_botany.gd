@@ -118,6 +118,102 @@ func _live_tree(t, g, batch) -> void:
 	t.ok(j >= 0 and batch.mm.get_instance_color(j).is_equal_approx(before), "restored transform and colour")
 
 
+# Exercise the complete imported catalogue, including plants outside the
+# initial stream radius and separate site meshes. Register secondary parts
+# first to catch dependencies on GLB node or chunk order.
+func _catalogue(t, w) -> void:
+	var green = w.botany
+	var expected := {}
+	var parts := []
+	var buf := PackedFloat32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 1,1,1,1, 1,1,1,1])
+	var species := 0
+	var sites := 0
+	var overlays := 0
+	for id: String in w._protos:
+		var row: Dictionary = w._protos[id]
+		var site := id.begins_with("im_siteTree_")
+		var overlay := id.ends_with("_detail")
+		var kind := str(row.def.kind) if row.get("def") is Dictionary else ""
+		if not site and not overlay and not kind in ["tree", "plant"] and not id in ["flora_stump", "flora_log1", "flora_logMoss", "flora_fallen1"]:
+			continue
+		var name := "site_" + id.get_slice("_", 2) if site else id.trim_prefix("flora_").trim_suffix("_detail")
+		var owner_count := 0
+		var required := 0 if overlay or (site and not row.parts[0].card) else 1
+		if site:
+			sites += required
+		elif overlay:
+			overlays += 1
+		else:
+			species += 1
+		if name in ["gorse", "bushBerry", "apple"]:
+			required += 1
+		var model: Array = w._proto(id).duplicate()
+		if kind == "plant" and model.size() > 1:
+			# Force heads, pads or caps to arrive before their parent stem.
+			var primary := int(row.parts[0].wm)
+			model.sort_custom(func(a, b): return int(a[1]) != primary and int(b[1]) == primary)
+		for part in model:
+			var m := MultiMeshInstance3D.new()
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.use_custom_data = true
+			mm.mesh = part[0]
+			mm.instance_count = 1
+			mm.buffer = buf
+			m.multimesh = mm
+			m.material_override = w._inst_material(int(part[1]), bool(part[2]), int(part[3]), str(part[4]), float(part[5]))
+			parts.append(m)
+			green.index_block("catalogue", id, part, m, buf, w._protos)
+			if m.has_meta("spray_batch"):
+				owner_count += 1
+				expected[m.get_meta("spray_batch")] = true
+			if kind == "plant" and not overlay:
+				t.ok(m.has_meta("botanical_reach"), id + " all coarse plant parts have a handoff")
+		t.eq(owner_count, required, id + " one owner per plant or fruit layer")
+	green.prepare(true)
+	var group := preload("res://systems/world/botany.gd").Group.new()
+	group.xyz.append(Vector3.ZERO)
+	group.vertical.append(0.5)
+	t.eq(group.distance_squared(Vector3.UP * 16.0, 0), 64.0, "tall crowns stay detailed on overflight")
+	t.eq(group.distance_squared(Vector3.RIGHT * 16.0, 0), 256.0, "a tall tree keeps its horizontal budget")
+	for name in expected:
+		var batch = green._batches[name]
+		var mesh: ArrayMesh = batch.mm.mesh
+		t.eq(mesh.get_surface_count(), 1, str(name) + " publishes a surface")
+		if not mesh.get_surface_count():
+			continue
+		var arr := mesh.surface_get_arrays(0)
+		var indices: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		# The landmark tree has 348 baked crown cards, almost twice
+		# the other broadleaf variants. Its mesh is shared separately.
+		var limit := 96000 if name == "ancient" else 83000
+		var ok := indices.size() > 0 and indices.size() % 3 == 0 and indices.size() < limit * 3
+		var extent := mesh.get_aabb().size
+		t.ok(extent.is_finite() and extent.x > 0.0 and extent.y > 0.0 and extent.z > 0.0,
+			str(name) + " has a three-dimensional silhouette")
+		t.eq([arr[Mesh.ARRAY_CUSTOM0].size(), arr[Mesh.ARRAY_CUSTOM1].size()],
+			[verts.size() * 4, verts.size() * 2], str(name) + " supplies pivots and vein coordinates")
+		if str(name).begins_with("lily"):
+			var pad: Dictionary = w._protos["flora_" + str(name)].crown
+			t.ok(mesh.get_aabb().size.x >= pad.rx * 1.81, "pads extend to their original outer ring")
+		for i in verts.size():
+			ok = ok and verts[i].is_finite() and normals[i].length_squared() > 0.89
+		for i in indices:
+			ok = ok and i >= 0 and i < verts.size()
+		t.ok(ok, str(name) + " finite, bounded indexed geometry")
+		print("  [specimen] ", name, " ", indices.size() / 3)
+	for m in parts:
+		if m.has_meta("botanical_reach"):
+			t.eq(m.material_override.get_shader_parameter("botanical_reach"), m.get_meta("botanical_reach"), "mask enabled only on publication")
+		m.free()
+	green.drop("catalogue")
+	print("  [catalogue] ", species, " species and wood, ", sites, " site crowns, ", overlays, " overlays")
+	t.ok(species >= 46 and sites >= 6 and overlays >= 10, "full flora catalogue available")
+
+
 func run(t) -> void:
 	_foot(t)
 	await t.boot()
@@ -130,10 +226,10 @@ func run(t) -> void:
 	t.ok(w.meadow._texture != null and w.meadow._materials.size() >= 3, "shared motion exists on close rings")
 	var patch: ArrayMesh = w._grass.get_child(0).multimesh.mesh
 	var verts: PackedVector3Array = patch.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	t.eq(verts.size() % (10 if tier in ["high", "ultra"] else 7), 0, "tier selects ridged blades")
+	t.eq(verts.size() % (13 if tier in ["high", "ultra"] else 10), 0, "all tiers select ridged close blades")
+	_catalogue(t, w)
 	if tier == "low":
-		t.ok(green._batches.is_empty() and green._cells.is_empty(), "low retains the original flora budget")
-		return
+		t.ok(green._batches.broad2.reach < 16.0, "low bounds the detail radius")
 	for id in ["flower1", "broad2", "bush1", "pine1", "fern1"]:
 		var batch = green._batches.get(id)
 		t.ok(batch != null, "prototype for " + id)
