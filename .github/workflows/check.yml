@@ -38,6 +38,7 @@ jobs:
           node tools/entry.mjs metadata "$RUNNER_TEMP/preview.json"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p majo-web.zip -D "$RUNNER_TEMP"
           node tools/entry.mjs web "$RUNNER_TEMP/majo-web.zip"
+          mkdir -p dist/play
           unzip -q "$RUNNER_TEMP/majo-web.zip" -d dist/play
           node tools/client-web.mjs stage
           npm run verify:web
