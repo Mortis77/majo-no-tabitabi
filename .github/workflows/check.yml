@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -25,9 +26,32 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
       - run: node tools/acceptance/mod-logic.mjs
-      - run: npm run release
+      - run: node --test tools/client-web.test.mjs
       - run: node tools/journey/check-fit.mjs
       - run: node tools/acceptance/guild-logic.mjs
+      # Publish only a verified artifact of this repository's protected client branch.
+      # A missing or expired candidate must not silently republish the old game.
+      - name: Select the successful client run
+        id: client
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=godot-client&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/client-ci.yml" and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo "No successful godot-client candidate"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Get the client Web export
+        if: steps.client.outputs.id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.client.outputs.id }}
+          name: majo-web
+          path: dist
+      - name: Verify both game files before staging Pages
+        if: steps.client.outputs.id != ''
+        run: npm run verify:web
       - name: Upload playable site
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

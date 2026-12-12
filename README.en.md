@@ -6,15 +6,15 @@
 
 A free, third-person fan game of the opening three stories of *Wandering Witch: The Journey of Elaina* (魔女之旅). You play Elaina: you leave the desk in your room, learn magic from Fran in the forest, and fly west on your broom until the City of Magic rises out of the plain; after that, a wood with no sky leads to a sea of flowers. The dialogue is written for the game. The whole road is one open map that you can fly, walk, climb and swim across, with monsters, trials and travellers who could use a hand along the way.
 
-**[Play in your browser](https://weikezhang.cn/majo-no-tabitabi/)** · Simplified Chinese · keyboard and mouse on a computer, touch on phones and tablets held sideways. The first visit downloads the game; progress is saved in that browser. Choose 「浏览器试玩」 (play in the browser), walk to the desk and press E to open the travel journal.
+**[Play in your browser](https://weikezhang.cn/majo-no-tabitabi/)** · Simplified Chinese · Keyboard and mouse or landscape touch. Start a journey and press E at the desk to open the travelogue. Your save belongs to the current browser and site address.
 
 This is an unofficial, non-profit project made by a fan. It has no connection with the rights holders of the original work.
 
-## The web trial and the desktop client
+## Web and desktop editions
 
 ![The desktop client: Elaina rides her broom side-saddle low over the red and blue flower sea of episode 3, toward a sunlit forest edge.](docs/images/client-flower-sea.webp)
 
-The web edition is a trial of the first three episodes. It runs to the credits of episode 3; after that the whole map stays open for free travel, but no new story will be added here. The full journey lives in a desktop client rebuilt in Godot 4. It keeps the same hand-painted cel style but draws it with the machine's own GPU: shadows that reach 260 m, ambient occlusion, volumetric fog and native resolution. Episodes 1 to 3 are being expanded there into chapters that take more than five hours of normal first play. The client is still in development and has no public installer; the download entries on the title screen and after the credits read 「制作中」 (in the works) until one is ready. Its README and source are on the [`godot-client` branch](https://github.com/shoal-rat/majo-no-tabitabi/tree/godot-client).
+The website now builds from the [Godot client](https://github.com/shoal-rat/majo-no-tabitabi/tree/godot-client). Both editions share the expanded episodes, book, map, music, combat and physics. WebGL 2 starts on low by default and limits some shadows and post-processing. First load needs about 478 MiB plus memory for the world. Use Wi-Fi if possible. Verified pieces can be reused after a disconnection or refresh.
 
 ## The three episodes
 
@@ -93,13 +93,11 @@ Along the route the weather is about 30% clear, 40% clear with cumulus, 20% clou
   <img src="docs/images/journal.webp" width="49%" alt="The tasks page of the journal: the main story listed by episode on the left, and on the right the steps of episode 2, 「魔法使之国」, with the finished ones ticked off.">
 </p>
 
-The music is an original score of 13 tracks written for this game, all grown from two themes: one for the journey, which follows Elaina, and one for magic, which belongs to Fran, the City of Magic and the page trials. The scores live in the repository as data and are rendered note by note by a synthesiser in the repository, without samples. The fight, elite and duel tracks each carry a hotter layer that rises when foes crowd in, when a foe rallies, or when your health runs low.
+The [original score](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/score.md) responds to the landscape, flight, weather, combat and story. The same recordings and transitions play on desktop and Web.
 
 The interface is made to look like a travel journal. Entering a new country presses an entry stamp, narration appears like a line written in a diary, the map page prints the places you have been as passport stamps, and the crest at the top left shows life and mana as two arcs. When nothing is happening for a while, the whole interface goes quiet. The wardrobe page has everyday clothes, the witch's robe and two swimsuits; the swimsuits open once episode 2 is finished. Chapters, countries and stamps are all read from one episode registry, so a new episode is only data.
 
-![The game on a phone held sideways: Elaina stands in a street of the City of Magic with the market and the cathedral ahead; the movement stick is at the lower left, a group of round buttons at the lower right, and pause and map at the top right.](docs/images/touch.webp)
-
-Hold phones and tablets sideways. The left half of the screen is the stick, dragging on the right half turns the camera, and the buttons on the right change for walking, the broom, fighting and craft. Button size, opacity and look speed can be adjusted in the settings. Phones start on a quality tier made for phones.
+For touch, hold the device sideways. Use the left stick to move and drag the open area to turn. Hold the magic wheel and slide to choose. Low-memory browsers may close the page. On desktop, click the canvas to capture the mouse. If that is blocked, hold the right button and drag.
 
 ## Controls
 
@@ -126,35 +124,24 @@ Hold phones and tablets sideways. The left half of the screen is the stick, drag
 
 ## Run it locally
 
-You need Node.js 22.12 or newer and a desktop browser with WebGL 2.
+Use Node.js 22.12+, Python 3.10+, a WebGL 2 browser and a [prepared client checkout](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/web.md) with Godot 4.7.2 Web export templates. In the example, `../majo-client` is the client and `../majo-web` is its pinned data checkout. Run these commands in the public checkout.
 
 ```sh
-git clone https://github.com/shoal-rat/majo-no-tabitabi.git
-cd majo-no-tabitabi
 npm ci
+MAJO_CLIENT=../majo-client MAJO_WEB=../majo-web npm run release
+npm run verify:web
 npm run serve
 ```
 
-Open `http://127.0.0.1:8751/`. The first start builds the terrain data on your machine. The dev server rebuilds every time you reload the page. Saves belong to the browser and the address, so use the same one next time.
+Open [the preview](http://127.0.0.1:8751/). If you already have a verified `dist/`, only the serve step is needed. On macOS the launch command uses port 47327. Keep using the same host and port for existing saves.
 
-The normal entry picks a quality tier for your device and lowers the render resolution when the frame rate drops. To pin them, add `?quality=low`, `med` or `high`, and `dynres=0` to turn off the resolution scaling. `http://127.0.0.1:8751/?quality=high&dynres=0` shows cloud shadows, water reflections and the broom's wake on the water most clearly.
+## Build and publish
 
-## Build and package
-
-`npm run release` writes a static build to `dist/`; put the whole folder on any static web server.
-
-On macOS you can also package an Electron app. After the `npm ci` above, install the desktop dependencies and package:
-
-```sh
-npm ci --prefix desktop
-npm run package:mac
-```
-
-The packaging script launches the finished app once to check it. The app is at `release/魔女之旅-darwin-<arch>/魔女之旅.app`.
+`npm run build` and `npm run release` produce the same verified static site in `dist/`. Host that directory over HTTPS. The site can live under a subpath. A successful `godot-client` CI push or manual run must first supply the `majo-web` artifact. The Pages workflow on `main` verifies that candidate before deployment. Re-run client CI if the artifact expires.
 
 ## Where to start changing things
 
-The game is written in JavaScript with Three.js and Rapier. The main document is [docs/JOURNEY.md](docs/JOURNEY.md): the map, each system's rules and how to test them. All player-visible text lives in `src/locales/zh-CN/` and never in code.
+Edit gameplay in the [client](https://github.com/shoal-rat/majo-no-tabitabi/tree/godot-client) and the browser shell in its `tools/web/` directory. This branch owns delivery through [tools/client-web.mjs](tools/client-web.mjs). The source map below describes the legacy data and baking tools. Use `npm run serve:source` only to inspect those inputs. Legacy Electron packaging writes a separate staging site at `release/electron-web/`.
 
 | What you want to change | Start here |
 | --- | --- |
@@ -180,7 +167,7 @@ The game is written in JavaScript with Three.js and Rapier. The main document is
 
 ## Tests
 
-After a gameplay change, run the acceptance scripts with a local Chrome, Chromium or Edge (set `CHROME_BIN` if it is installed somewhere unusual). They use a throwaway headless browser profile and never touch your save.
+Run `npm run verify:web` and the [browser smoke tests](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/web.md) for the new site. The following checks exercise the JavaScript source used in data preparation. They run with a temporary browser profile.
 
 ```sh
 node tools/acceptance/journey-story.mjs          # title entries, all three episodes to the credits, a real save reload, both outcomes of Fran's trial, rematch, episode 3 offered to a save that finished episode 2

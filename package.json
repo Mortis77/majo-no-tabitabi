@@ -5,9 +5,11 @@
   "description": "魔女之旅 — 非营利同人飞行冒险 / Unofficial Wandering Witch fan adventure",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
-    "release": "node build.mjs --release",
-    "serve": "node build.mjs --serve 8751",
+    "build": "node tools/client-web.mjs release",
+    "release": "node tools/client-web.mjs release",
+    "serve": "node tools/client-web.mjs serve",
+    "verify:web": "node tools/client-web.mjs verify",
+    "serve:source": "node build.mjs --source --serve 8751",
     "play": "node tools/play.mjs",
     "package:mac": "node tools/journey/package-macos.mjs"
   },

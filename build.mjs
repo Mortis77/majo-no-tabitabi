@@ -1,9 +1,9 @@
-// 月帷巫女 build script. Output is a small web app: index.html + game.js + assets/ (models, audio, textures).
-//   node build.mjs                      -> dist/ (unminified, all systems; assets are NOT copied, dev server maps them)
-//   node build.mjs --release            -> dist/ minified + assets/ copied (ready to ship / wrap as a desktop app)
+// CLI defaults to the shared Godot game. Named exports are the source tools used by the world bake.
+//   node build.mjs --release            -> dist/ (the client Web export)
+//   node build.mjs --source --release --out .tmp/legacy  -> standalone source build
 //   node build.mjs --systems sky,terrain --out /tmp/x   -> subset build (other systems simply absent)
 //   node build.mjs --check src/a.js src/b.js           -> syntax/import check of those modules only (no output)
-//   node build.mjs --serve 8751         -> dev server; rebuilds on every page load; /assets/* served from ./assets
+//   node build.mjs --serve 8751         -> preview dist on loopback
 import { bakeJourneyField } from './tools/journey/bake-field.mjs';
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
@@ -219,7 +219,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const args = process.argv.slice(2);
   const has = (n) => args.includes('--' + n);
   const opt = (n, d = null) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
-  if (has('check')) {
+  if (!has('source') && !has('systems') && !has('check')) {
+    const client = await import('./tools/client-web.mjs');
+    if (has('serve')) client.serve(Number(opt('serve', 8751)) || 8751);
+    else client.release(opt('out') ? path.resolve(opt('out')) : undefined);
+  } else if (has('check')) {
     const files = args.slice(args.indexOf('--check') + 1).filter((a) => !a.startsWith('--'));
     process.exit((await check(files)) ? 0 : 1);
   } else if (has('serve')) {

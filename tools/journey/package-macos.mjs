@@ -37,7 +37,7 @@ async function replace(from, to) {
 try {
   await fs.mkdir(payload);
   const run = (bin, args, opts = {}) => execFileSync(bin, args, { cwd: root, stdio: 'inherit', ...opts });
-  run(process.execPath, ['build.mjs', '--release', '--out', path.join(payload, 'dist')]);
+  run(process.execPath, ['build.mjs', '--source', '--release', '--out', path.join(payload, 'dist')]);
   for (const file of ['main.js', 'package.json'])
     await fs.copyFile(path.join(desktop, file), path.join(payload, file));
   const version = JSON.parse(
@@ -76,7 +76,7 @@ try {
   const web = path.join(stage, 'web');
   run('/bin/cp', ['-cR', path.join(payload, 'dist'), web]);
   await replace(path.join(payload, 'dist'), path.join(desktop, 'dist'));
-  await replace(web, path.join(root, 'dist'));
+  await replace(web, path.join(output, 'electron-web'));
   await replace(path.join(packed, folder), path.join(output, folder));
   run('codesign', ['--verify', '--deep', '--strict', path.join(output, folder, name + '.app')]);
   console.log(row);

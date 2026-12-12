@@ -1,0 +1,48 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {gzipSync} from 'node:zlib';
+import {verify} from './client-web.mjs';
+
+const sha = data => createHash('sha256').update(data).digest('hex');
+
+test('verify the client artifact before replacing the public site', t => {
+  fs.mkdirSync('.tmp', {recursive:true});
+  const dir = fs.mkdtempSync('.tmp/check-site-');
+  t.after(() => fs.rmSync(dir, {recursive:true,force:true}));
+  const write = (name, data) => {
+    const file = path.join(dir,name);
+    fs.mkdirSync(path.dirname(file), {recursive:true});
+    fs.writeFileSync(file,data);
+  };
+  write('index.html','<html></html>');
+  assert.throws(() => verify(dir), /manifest/);
+  const runtime = 'engine-0123456789abcdef0123';
+  for (const f of ['index.js','index.audio.worklet.js','index.audio.position.worklet.js',
+    'host.mjs','launch.mjs','download.mjs','text.mjs']) write(runtime+'/'+f,'/* runtime */');
+  const a = Buffer.from('untouched');
+  const b = Buffer.from('compressed'.repeat(80));
+  const packed = gzipSync(b);
+  const first = [sha(a),a.length,a.length];
+  const second = [sha(packed),packed.length,b.length];
+  const pack = {runtime,
+    pck:{sha256:sha(Buffer.concat([a,b])),bytes:a.length+b.length,parts:[first,second]},
+    wasm:{sha256:sha(b),bytes:b.length,parts:[second]}};
+  const index = () => write('index.html','<script id="build" type="application/json">'+JSON.stringify(pack)+'</script>');
+  index();
+  write('pieces/'+first[0]+'.bin',a);
+  write('pieces/'+second[0]+'.bin',packed);
+  verify(dir);
+  pack.pck.parts.reverse();
+  index();
+  assert.throws(() => verify(dir), /Invalid pck/);
+  pack.pck.parts.reverse();
+  index();
+  write('pieces/'+second[0]+'.bin',Buffer.alloc(packed.length));
+  assert.throws(() => verify(dir), /Corrupt/);
+  first[0] = '../forbidden';
+  index();
+  assert.throws(() => verify(dir), /Invalid part/);
+});
