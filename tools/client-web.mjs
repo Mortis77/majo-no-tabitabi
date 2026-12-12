@@ -1,5 +1,6 @@
 // The browser release consumes the client build. Keep the JS world-bake entry in build.mjs.
 import fs from 'node:fs';
+import {stage as stageEntry, checkEntry} from './entry.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
@@ -12,7 +13,7 @@ const build = 'tools/web/build.py';
 
 function clientPath() {
   const choices = process.env.MAJO_CLIENT ? [process.env.MAJO_CLIENT] :
-    ['../majo-client', '../majo-client-atelier'].map(p => path.resolve(root, p));
+    ['client'].map(p => path.resolve(root, p));
   const ready = choices.find(p => fs.existsSync(path.join(p, build)));
   if (!ready) throw Error('Set MAJO_CLIENT to the prepared Godot checkout with tools/web/build.py.');
   return path.resolve(ready);
@@ -45,6 +46,13 @@ export function verify(dir) {
     if (hash.digest('hex') !== spec.sha256 || total !== spec.bytes) throw Error('Invalid ' + name);
     console.log('Verified', name, total, 'bytes');
   }
+  return pack;
+}
+
+export function verifySite(dir, write = false) {
+  const pack = verify(path.join(dir,'play'));
+  if (write) stageEntry(dir, pack);
+  checkEntry(dir, pack);
 }
 
 export function release(out = site) {
@@ -55,10 +63,10 @@ export function release(out = site) {
   const stage = fs.mkdtempSync(path.join(tmp,'client-web-'));
   const next = path.join(stage,'next');
   const result = spawnSync(process.env.PYTHON || 'python3', [path.join(dir,build),
-    '--out',next,'--web',path.resolve(process.env.MAJO_WEB || root)], {cwd:dir,stdio:'inherit'});
+    '--out',path.join(next,'play'),'--web',path.resolve(process.env.MAJO_WEB || root)], {cwd:dir,stdio:'inherit'});
   if (result.error) throw result.error;
   if (result.status !== 0) throw Error('Godot export failed. The existing site was left in place.');
-  verify(next);
+  verifySite(next, true);
   const previous = path.join(stage,'previous');
   if (fs.existsSync(out)) {
     if (!fs.statSync(out).isDirectory() || fs.lstatSync(out).isSymbolicLink() ||
@@ -75,7 +83,7 @@ export function release(out = site) {
   // Preserve an unrecognized or legacy site for the first handoff.
   if (fs.existsSync(previous)) {
     if (out === site && fs.existsSync(path.join(previous,'index.html')) &&
-        fs.readFileSync(path.join(previous,'index.html'), 'utf8').includes('id="build" type="application/json"'))
+        fs.readFileSync(path.join(previous,'index.html'), 'utf8').includes('data-majo-entry'))
       fs.rmSync(previous,{recursive:true});
     else console.log('Previous site retained at',previous);
   }
@@ -85,7 +93,8 @@ export function release(out = site) {
 
 export function serve(port=8751) {
   if (!fs.existsSync(path.join(site, 'index.html')) ||
-      !fs.readFileSync(path.join(site,'index.html'),'utf8').includes('id="build"')) release();
+      !fs.existsSync(path.join(site, 'play', 'index.html'))) release();
+  else verifySite(site, true);
   const result = spawnSync(process.env.PYTHON || 'python3',
     ['-m','http.server',String(port),'--bind','127.0.0.1','--directory',site],{stdio:'inherit'});
   if (result.error) throw result.error;
@@ -95,7 +104,8 @@ export function serve(port=8751) {
 if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
   if (cmd === 'serve') serve(Number(process.argv[3]) || 8751);
-  else if (cmd === 'verify') verify(site);
+  else if (cmd === 'verify') verifySite(site);
+  else if (cmd === 'stage') verifySite(site, true);
   else if (cmd === 'release') release();
-  else throw Error('Use release, serve or verify');
+  else throw Error('Use release, stage, serve or verify');
 }

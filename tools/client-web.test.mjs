@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {gzipSync} from 'node:zlib';
-import {verify} from './client-web.mjs';
+import {verify, verifySite} from './client-web.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 
@@ -35,6 +35,21 @@ test('verify the client artifact before replacing the public site', t => {
   write('pieces/'+first[0]+'.bin',a);
   write('pieces/'+second[0]+'.bin',packed);
   verify(dir);
+  const root = path.join(dir, 'site');
+  fs.mkdirSync(root);
+  for (const file of fs.readdirSync(dir)) {
+    if (file !== 'site') fs.cpSync(path.join(dir,file), path.join(root,'play',file), {recursive:true});
+  }
+  verifySite(root, true);
+  const home = fs.readFileSync(path.join(root,'index.html'),'utf8');
+  assert.match(home, /href="\.\/play\/"/);
+  for (const platform of ['windows','macos'])
+    assert.ok(home.includes('/majo-' + platform + '.zip'));
+  assert.doesNotMatch(home, /\.bin|\.wasm|engine-|{{/);
+  write('site/index.html', home.replace('./play/', './stale/'));
+  assert.throws(() => verifySite(root), /Stale/);
+  verifySite(root, true);
+  verifySite(root);
   pack.pck.parts.reverse();
   index();
   assert.throws(() => verify(dir), /Invalid pck/);

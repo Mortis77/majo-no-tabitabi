@@ -6,7 +6,7 @@
 
 A free, third-person fan game of the opening three stories of *Wandering Witch: The Journey of Elaina* (魔女之旅). You play Elaina: you leave the desk in your room, learn magic from Fran in the forest, and fly west on your broom until the City of Magic rises out of the plain; after that, a wood with no sky leads to a sea of flowers. The dialogue is written for the game. The whole road is one open map that you can fly, walk, climb and swim across, with monsters, trials and travellers who could use a hand along the way.
 
-**[Play in your browser](https://weikezhang.cn/majo-no-tabitabi/)** · Simplified Chinese · Keyboard and mouse or landscape touch. Start a journey and press E at the desk to open the travelogue. Your save belongs to the current browser and site address.
+**[Play online or download the client](https://weikezhang.cn/majo-no-tabitabi/)** · Simplified Chinese · Keyboard and mouse or landscape touch. Start a journey and press E at the desk to open the travelogue. Your save belongs to the current browser and site address.
 
 This is an unofficial, non-profit project made by a fan. It has no connection with the rights holders of the original work.
 
@@ -14,7 +14,9 @@ This is an unofficial, non-profit project made by a fan. It has no connection wi
 
 ![The desktop client: Elaina rides her broom side-saddle low over the red and blue flower sea of episode 3, toward a sunlit forest edge.](docs/images/client-flower-sea.webp)
 
-The website now builds from the [Godot client](https://github.com/shoal-rat/majo-no-tabitabi/tree/godot-client). Both editions share the expanded episodes, book, map, music, combat and physics. WebGL 2 starts on low by default and limits some shadows and post-processing. First load needs about 478 MiB plus memory for the world. Use Wi-Fi if possible. Verified pieces can be reused after a disconnection or refresh.
+The website now builds from the [Godot client](client/). Both editions share the expanded episodes, book, map, music, combat and physics. WebGL 2 starts on low by default and limits some shadows and post-processing. First load needs about 478 MiB plus memory for the world. Use Wi-Fi if possible. Verified pieces can be reused after a disconnection or refresh.
+
+[Play online](https://weikezhang.cn/majo-no-tabitabi/play/) · [Download for Windows or macOS](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.1.0-atelier.1). Windows is unsigned. The universal Mac app is ad-hoc signed and has no notarization. Use the browser if your system blocks the app. Saves stay on each platform.
 
 ## The three episodes
 
@@ -93,7 +95,7 @@ Along the route the weather is about 30% clear, 40% clear with cumulus, 20% clou
   <img src="docs/images/journal.webp" width="49%" alt="The tasks page of the journal: the main story listed by episode on the left, and on the right the steps of episode 2, 「魔法使之国」, with the finished ones ticked off.">
 </p>
 
-The [original score](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/score.md) responds to the landscape, flight, weather, combat and story. The same recordings and transitions play on desktop and Web.
+The [original score](client/docs/systems/score.md) responds to the landscape, flight, weather, combat and story. The same recordings and transitions play on desktop and Web.
 
 The interface is made to look like a travel journal. Entering a new country presses an entry stamp, narration appears like a line written in a diary, the map page prints the places you have been as passport stamps, and the crest at the top left shows life and mana as two arcs. When nothing is happening for a while, the whole interface goes quiet. The wardrobe page has everyday clothes, the witch's robe and two swimsuits; the swimsuits open once episode 2 is finished. Chapters, countries and stamps are all read from one episode registry, so a new episode is only data.
 
@@ -124,11 +126,11 @@ For touch, hold the device sideways. Use the left stick to move and drag the ope
 
 ## Run it locally
 
-Use Node.js 22.12+, Python 3.10+, a WebGL 2 browser and a [prepared client checkout](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/web.md) with Godot 4.7.2 Web export templates. In the example, `../majo-client` is the client and `../majo-web` is its pinned data checkout. Run these commands in the public checkout.
+Use Node.js 22.12+, Python 3.10+, a WebGL 2 browser and a [prepared client checkout](client/docs/systems/web.md) with Godot 4.7.2 Web export templates. The shared game lives in `client/`. Prepare it with a clean source worktree at `client/tools/ci/web.lock` for baking. Run these commands in the repository root.
 
 ```sh
 npm ci
-MAJO_CLIENT=../majo-client MAJO_WEB=../majo-web npm run release
+npm run release
 npm run verify:web
 npm run serve
 ```
@@ -137,11 +139,11 @@ Open [the preview](http://127.0.0.1:8751/). If you already have a verified `dist
 
 ## Build and publish
 
-`npm run build` and `npm run release` produce the same verified static site in `dist/`. Host that directory over HTTPS. The site can live under a subpath. A successful `godot-client` CI push or manual run must first supply the `majo-web` artifact. The Pages workflow on `main` verifies that candidate before deployment. Re-run client CI if the artifact expires.
+`npm run build` and `npm run release` produce `dist/` with a choice of editions at the root and the game in `play/`. Host that directory over HTTPS, including under a subpath. Publish the three archives from the same commit and `SHA256SUMS` before updating `site/release.json` with the tag, source SHA, sizes and digests. Pages checks the release assets and game data, then requires a Windows save/reload test before deployment.
 
 ## Where to start changing things
 
-Edit gameplay in the [client](https://github.com/shoal-rat/majo-no-tabitabi/tree/godot-client) and the browser shell in its `tools/web/` directory. This branch owns delivery through [tools/client-web.mjs](tools/client-web.mjs). The source map below describes the legacy data and baking tools. Use `npm run serve:source` only to inspect those inputs. Legacy Electron packaging writes a separate staging site at `release/electron-web/`.
+Edit gameplay in the [client](client/) and the browser shell in its `tools/web/` directory. The landing page lives in `site/`. Delivery uses [tools/client-web.mjs](tools/client-web.mjs). The source map below describes the legacy data and baking tools. Use `npm run serve:source` only to inspect those inputs. Legacy Electron packaging writes a separate staging site at `release/electron-web/`.
 
 | What you want to change | Start here |
 | --- | --- |
@@ -167,7 +169,7 @@ Edit gameplay in the [client](https://github.com/shoal-rat/majo-no-tabitabi/tree
 
 ## Tests
 
-Run `npm run verify:web` and the [browser smoke tests](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/web.md) for the new site. The following checks exercise the JavaScript source used in data preparation. They run with a temporary browser profile.
+Run `npm run verify:web` and the [browser smoke tests](client/docs/systems/web.md) for the new site. The following checks exercise the JavaScript source used in data preparation. They run with a temporary browser profile.
 
 ```sh
 node tools/acceptance/journey-story.mjs          # title entries, all three episodes to the credits, a real save reload, both outcomes of Fran's trial, rematch, episode 3 offered to a save that finished episode 2

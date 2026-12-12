@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   build:
@@ -29,38 +28,51 @@ jobs:
       - run: node --test tools/client-web.test.mjs
       - run: node tools/journey/check-fit.mjs
       - run: node tools/acceptance/guild-logic.mjs
-      # Publish only a verified artifact of this repository's protected client branch.
-      # A missing or expired candidate must not silently republish the old game.
-      - name: Select the successful client run
-        id: client
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - run: node --test client/tools/web/download.test.mjs
+      - name: Verify the published preview and build both entry points
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=godot-client&status=success&per_page=100" \
-            --jq '[.workflow_runs[] | select(.path == ".github/workflows/client-ci.yml" and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
-          [[ "$id" =~ ^[0-9]+$ ]] || { echo "No successful godot-client candidate"; exit 1; }
-          echo "id=$id" >> "$GITHUB_OUTPUT"
-      - name: Get the client Web export
-        if: steps.client.outputs.id != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.client.outputs.id }}
-          name: majo-web
-          path: dist
-      - name: Verify both game files before staging Pages
-        if: steps.client.outputs.id != ''
-        run: npm run verify:web
+          tag=$(node -p 'require("./site/release.json").tag')
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/preview.json"
+          node tools/entry.mjs metadata "$RUNNER_TEMP/preview.json"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p majo-web.zip -D "$RUNNER_TEMP"
+          node tools/entry.mjs web "$RUNNER_TEMP/majo-web.zip"
+          unzip -q "$RUNNER_TEMP/majo-web.zip" -d dist/play
+          node tools/client-web.mjs stage
+          npm run verify:web
       - name: Upload playable site
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
 
+  windows:
+    name: Windows preview save and reload
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/'))
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the actual download in a clean profile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = (Get-Content site/release.json -Raw | ConvertFrom-Json).tag
+          gh release download $tag --repo $env:GITHUB_REPOSITORY -p majo-windows.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tools/entry.mjs windows majo-windows.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive majo-windows.zip preview
+          $game = Get-ChildItem preview -Recurse -Filter majo-client.exe
+          python client/tools/ci/smoke.py $game.FullName "$env:RUNNER_TEMP/smoke"
+
   deploy:
     name: Publish game to GitHub Pages
-    needs: build
+    needs: [build, windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

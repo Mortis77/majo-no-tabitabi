@@ -1,0 +1,18 @@
+{
+  "tag": "client-v0.1.0-atelier.1",
+  "commit": "c8d86a1b531a4ff99e8224e33a13b36132336c51",
+  "files": {
+    "web": {
+      "bytes": 500064322,
+      "sha256": "cdd5bc28c5149e80363ef4f175f90bdfa599d4ebf0e69ea2b74340ef5acaa285"
+    },
+    "windows": {
+      "bytes": 528437850,
+      "sha256": "af392efcf6440b74dd9fe3e246c9bb390f7591664235ca6e16b3eaada8b7dcfc"
+    },
+    "macos": {
+      "bytes": 550829673,
+      "sha256": "386d5df290694a2f9ef99ba8c45fa65f7c7fcce922ccd09f4b3f1ad60ef3ec68"
+    }
+  }
+}

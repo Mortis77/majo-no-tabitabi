@@ -6,7 +6,7 @@
 
 扮演伊蕾娜，从故乡的书桌出发，到森林里向芙兰学魔法，再骑扫帚一路向西，直到魔法使之国从原野上升起；之后穿过一片看不见天空的密林，飞向一片花海。这款免费的第三人称同人游戏改编自原作开头的三段故事，对白为游戏重新编写。整段旅程是一张连在一起的大地图，可以飞，可以走，也可以攀岩、游泳，路上有魔物、试炼和需要帮一把的旅人。
 
-**[在浏览器开始旅行](https://weikezhang.cn/majo-no-tabitabi/)** · 简体中文 · 支持键鼠和横屏触控。踏上旅途后，走到书桌前按 E 翻开旅行记。进度保存在当前浏览器和站点地址下。
+**[网页试玩或下载客户端](https://weikezhang.cn/majo-no-tabitabi/)** · 简体中文 · 支持键鼠和横屏触控。踏上旅途后，走到书桌前按 E 翻开旅行记。进度保存在当前浏览器和站点地址下。
 
 本项目是爱好者制作的非官方、非营利同人游戏，与原作权利方没有关系。
 
@@ -14,7 +14,9 @@
 
 ![客户端版的画面：伊蕾娜侧坐在扫帚上，贴着第三话那片红蓝相间的花海低飞，前方是被午后阳光照亮的林子边缘。](docs/images/client-flower-sea.webp)
 
-本分支从 [Godot 客户端](https://github.com/shoal-rat/majo-no-tabitabi/tree/godot-client)构建网页游戏。扩写后的剧情、旅行手记、地图、配乐、战斗和物理都与桌面版共用。网页默认使用低画质，部分阴影和后处理效果受 WebGL 2 限制。首次载入约需 478 MiB 流量，还需要足够的运行内存，建议使用无线局域网。断线或刷新后可以复用已校验的资源。
+本站从 [Godot 客户端](client/)构建网页游戏。扩写后的剧情、旅行手记、地图、配乐、战斗和物理都与桌面版共用。网页默认使用低画质，部分阴影和后处理效果受 WebGL 2 限制。首次载入约需 478 MiB 流量，还需要足够的运行内存，建议使用无线局域网。断线或刷新后可以复用已校验的资源。
+
+[网页版试玩](https://weikezhang.cn/majo-no-tabitabi/play/) · [下载 Windows 与 macOS 客户端](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.1.0-atelier.1)。Windows 版未签名。Mac 版支持 Apple 芯片和 Intel，仅本地签名，未经公证。遇到系统拦截时可以使用网页版。两端各自保存进度。
 
 ## 三话的行程
 
@@ -93,7 +95,7 @@
   <img src="docs/images/journal.webp" width="49%" alt="手记的托付页：左边按话列出主线，右边是第二话「魔法使之国」要做的事，已经完成的几条打了勾。">
 </p>
 
-[原创配乐](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/score.md)随地形、飞行、天气、战斗和剧情变化。桌面和网页共用同一份曲目与切换逻辑。
+[原创配乐](client/docs/systems/score.md)随地形、飞行、天气、战斗和剧情变化。桌面和网页共用同一份曲目与切换逻辑。
 
 界面做成旅行手记的样子。进入新的国家会盖下入境印章，旁白像写在日记里的一行字，地图页把去过的地方印成护照印章，左上角的徽章用两道弧显示生命和魔力，一阵子没事，整套界面就安静下来。「衣装」页有日常服、魔女服和两套水着，水着在第二话通关后开放。章节、国家和印章都从一份分话登记表读出，新的一话只需要加数据。
 
@@ -124,11 +126,11 @@
 
 ## 本地运行
 
-需要 Node.js 22.12 以上版本、Python 3.10 以上版本、支持 WebGL 2 的浏览器，以及已经安装 Godot 4.7.2 Web 导出模板并[准备好数据的客户端](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/web.md)。下面假设 `../majo-client` 是客户端，`../majo-web` 是客户端锁定版本的数据源。在当前网页仓库运行以下命令。
+需要 Node.js 22.12 以上版本、Python 3.10 以上版本、支持 WebGL 2 的浏览器，以及已经安装 Godot 4.7.2 Web 导出模板并[准备好数据的客户端](client/docs/systems/web.md)。共享源码在 `client/`，烘焙数据时按 `client/tools/ci/web.lock` 准备干净的输入工作树。在仓库根目录运行以下命令。
 
 ```sh
 npm ci
-MAJO_CLIENT=../majo-client MAJO_WEB=../majo-web npm run release
+npm run release
 npm run verify:web
 npm run serve
 ```
@@ -137,11 +139,11 @@ npm run serve
 
 ## 构建与发布
 
-`npm run build` 和 `npm run release` 都会生成校验过的 `dist/`。整个目录可以放在 HTTPS 静态站点的根目录或子目录。先让 `godot-client` 分支的推送或手动构建成功产出 `majo-web`，再由 `main` 的 Pages 工作流下载、校验和部署。构建产物过期后需重新运行客户端工作流。
+`npm run build` 和 `npm run release` 都会生成经过校验的 `dist/`。根目录供玩家选择版本，`play/` 是网页游戏。把整个目录部署到支持 HTTPS 的站点，可放在子目录下。发布时先上传同一提交导出的三个压缩包及 `SHA256SUMS`，再更新 `site/release.json` 的标签、提交、大小与 SHA-256。Pages 先校验 GitHub Release 记录和网页资源，再检测 Windows 存档读写，全部通过后才会更新站点。
 
 ## 想改什么，从哪里开始
 
-游戏内容在[客户端](https://github.com/shoal-rat/majo-no-tabitabi/tree/godot-client)维护，网页加载和触控代码在客户端的 `tools/web/`。本分支的 [tools/client-web.mjs](tools/client-web.mjs) 负责发布衔接。下面的索引描述原有的数据和世界烘焙工具，可用 `npm run serve:source` 查看这些输入。旧版 Electron 打包命令会将网页副本写入独立的 `release/electron-web/`。
+游戏内容在[客户端](client/)维护，网页加载和触控代码在客户端的 `tools/web/`。入口在 `site/`， [tools/client-web.mjs](tools/client-web.mjs) 负责发布衔接。下面的索引描述原有的数据和世界烘焙工具，可用 `npm run serve:source` 查看这些输入。旧版 Electron 打包命令会将网页副本写入独立的 `release/electron-web/`。
 
 | 想修改的内容 | 从这里开始 |
 | --- | --- |
@@ -167,7 +169,7 @@ npm run serve
 
 ## 验收
 
-新网站使用 `npm run verify:web` 和[浏览器端到端测试](https://github.com/shoal-rat/majo-no-tabitabi/blob/godot-client/docs/systems/web.md)验收。以下脚本用一次性浏览器档案检查数据准备阶段的 JavaScript 源码。
+新网站使用 `npm run verify:web` 和[浏览器端到端测试](client/docs/systems/web.md)验收。以下脚本用一次性浏览器档案检查数据准备阶段的 JavaScript 源码。
 
 ```sh
 node tools/acceptance/journey-story.mjs          # 标题页入口、三话主线到片尾名单、真实读档、芙兰试炼的两种结局、重温对练、第二话通关的旧档接上第三话
