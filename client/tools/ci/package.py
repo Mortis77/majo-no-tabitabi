@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack an exported build into an internal candidate zip with its licences, version file and SHA-256.
+"""Pack an exported build into a candidate or --preview zip with its licences, version file and SHA-256.
 
     python3 tools/ci/package.py --platform macos-universal --export builds/export/macos/majo-client.zip \
         --web <web checkout at tools/ci/web.lock> --notices <engine notices.txt> [--out builds/candidates]
@@ -106,15 +106,19 @@ def check_map(files):
         os.path.basename(name), len(listing), len(want), "/".join(str(lv["px"]) for lv in m["levels"]), m.get("baked", "?")))
 
 
-def readme(platform, version, commit):
+def readme(platform, version, commit, preview=False):
     sign = ("macOS: ad-hoc signed only (no Apple Developer ID, not notarized). Gatekeeper will refuse to open it as a\n"
             "  downloaded app; this candidate is for internal testing on machines whose owners accept that.\n"
             "  macOS：仅 ad-hoc 签名（无 Apple 开发者 ID、未公证），作为下载的应用会被 Gatekeeper 拦下，仅供内部测试。"
             if platform.startswith("macos") else
             "Windows: not code-signed (no Authenticode certificate). SmartScreen will warn before it starts.\n"
             "  Windows：未做代码签名（无 Authenticode 证书），启动前 SmartScreen 会提示。")
-    return f"""魔女之旅 · 骑帚旅行（客户端版） {version} — internal candidate ({commit[:7]})
-Wandering Witch fan game, desktop client {version} — internal candidate, not a public release.
+    if preview and platform.startswith("macos"):
+        sign = ("macOS: ad-hoc signature only, no Developer ID or notarization. Gatekeeper may block this app.\n"
+                "  macOS：仅本地签名，未经 Apple 公证。系统可能会拦截，建议此时使用网页试玩。")
+    kind = "public preview" if preview else "internal candidate"
+    return f"""魔女之旅 · 骑帚旅行（客户端版） {version} — {kind} ({commit[:7]})
+Wandering Witch fan game, desktop client {version} — {kind}.
 
 非官方、非营利的同人游戏。作品名称、角色设计与故事设定的权利属于相应权利人。
 Unofficial, non-profit fan game. The rights to the original work's title, characters and story belong to their owners.
@@ -135,6 +139,7 @@ def main():
     ap.add_argument("--notices", required=True)
     ap.add_argument("--out", default=os.path.join(ROOT, "builds", "candidates"))
     ap.add_argument("--commit", default="", help="the commit the build is from (default: HEAD)")
+    ap.add_argument("--preview", action="store_true", help="label this package as a public preview")
     a = ap.parse_args()
 
     commit = a.commit or git("rev-parse", "HEAD")
@@ -151,6 +156,7 @@ def main():
         sys.exit("nothing exported at " + a.export)
     check_map(files)
     lic = [
+        ("LICENSES/MUSIC.md", os.path.join(ROOT, "docs", "systems", "score.md")),
         ("LICENSES/GODOT-ENGINE.txt", a.notices),
         ("LICENSES/PROJECT-LICENSE.txt", os.path.join(a.web, "LICENSE")),
         ("LICENSES/ASSET-CREDITS.md", os.path.join(a.web, "CREDITS.md")),
@@ -170,7 +176,7 @@ def main():
     version_txt = "\n".join([
         "name: 魔女之旅 · 骑帚旅行 (desktop client)",
         "version: " + version,
-        "kind: internal candidate (not a public release)",
+        "kind: public preview" if a.preview else "kind: internal candidate (not a public release)",
         "platform: " + a.platform,
         "commit: " + commit,
         "commit_time: " + when,
@@ -181,7 +187,7 @@ def main():
         "signing: " + signing,
         "",
     ])
-    files.append(("README.txt", readme(a.platform, version, commit).encode("utf-8"), 0o644))
+    files.append(("README.txt", readme(a.platform, version, commit, a.preview).encode("utf-8"), 0o644))
     files.append(("VERSION.txt", version_txt.encode("utf-8"), 0o644))
 
     os.makedirs(a.out, exist_ok=True)
