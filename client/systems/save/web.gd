@@ -1,0 +1,115 @@
+extends RefCounted
+## Thin adapter between the exported game and its host. All gameplay stays in the normal systems.
+## The stock Godot template also works, using user:// when the custom host is absent.
+
+var host
+var _callback
+var _save: Node
+
+
+func _init(save: Node) -> void:
+	_save = save
+	host = JavaScriptBridge.get_interface("window").MajoWeb
+	if host != null:
+		# The host takes the first click in the actual browser gesture, before
+		# Godot buffers the event. Wait for pointerlockchange to confirm it.
+		G.params["nolock"] = "1"
+		_callback = JavaScriptBridge.create_callback(_event)
+		host.connectGame(_callback)
+		G.mode_changed.connect(_mode)
+		G.booted.connect(_ready, CONNECT_ONE_SHOT)
+
+
+func _ready() -> void:
+	await RenderingServer.frame_post_draw
+	if is_instance_valid(_save):
+		host.ready(G.mode, str(G.quality.name))
+
+
+func _mode(mode: String) -> void:
+	host.mode(mode)
+	var input = G.sys("input")
+	if input:
+		input.sim_release_all()
+		if mode != "play":
+			input.release_pointer()
+
+
+func _event(args: Array) -> void:
+	if not is_instance_valid(_save) or args.is_empty():
+		return
+	var i = G.sys("input")
+	if not i:
+		return
+	match args[0]:
+		"hidden":
+			i.sim_release_all()
+			i.release_pointer()
+			if _save.started and not _save.disabled and G.mode in ["play", "menu"]:
+				_save.write(true)
+		"locked":
+			i.locked = G.mode == "play"
+		"unlocked":
+			if i.locked:
+				i.release_pointer()
+				G.emit("input:lockLost")
+		"wheel":
+			var ui = G.sys("ui")
+			if ui and args.size() == 3 and G.mode == "play":
+				var wheel = ui.scr("wheel")
+				if wheel and wheel.open:
+					wheel.vx = float(args[1])
+					wheel.vy = float(args[2])
+		"move", "look":
+			if G.mode == "play" and args.size() == 3:
+				if args[0] == "move":
+					i.sim_move(float(args[1]), float(args[2]))
+				else:
+					i.sim_look(float(args[1]), float(args[2]))
+		"down", "up":
+			if args.size() == 2 and i.DEFAULT_BINDINGS.has(str(args[1])):
+				var action := str(args[1])
+				# Menus and the wheel consume the player's bound key codes in the
+				# UI frame. Movement and spells consume actions on the physics tick.
+				var ui = G.sys("ui")
+				if ui and action in ["map", "pause", "wheel", "cancel", "confirm", "journal", "spellbook"]:
+					var codes: Array = ui.input.bindings(action)
+					if not codes.is_empty():
+						var code: String = codes[0]
+						if args[0] == "down":
+							ui.input.press(code)
+							ui.input.held[code] = true
+						else:
+							ui.input.held.erase(code)
+					return
+				if args[0] == "down":
+					i.sim_down(action)
+				else:
+					i.sim_up(str(args[1]))
+
+
+func storage() -> bool:
+	return host != null and _save.dir == "user://" and host.storage
+
+
+## The same quality rows drive geometry, streaming and materials on both platforms.
+## Compatibility does not implement Forward+ post effects or temporal upscaling.
+func configure(settings: Dictionary, stored: bool) -> void:
+	var tiers: Dictionary = G.data("quality", {})
+	var requested := str(settings.get("quality", "")) if stored else "low"
+	if not tiers.has(requested):
+		requested = "low"
+	var tier := str(G.params.get("quality", requested))
+	if not tiers.has(tier):
+		tier = "low"
+	settings.quality = tier
+	var q: Dictionary = tiers[tier].duplicate(true)
+	q.name = tier
+	for key in ["fsr", "taa", "fxaa", "ssao", "ssil", "sdfgi", "volumetric_fog"]:
+		q[key] = false
+	# Screen area is already capped by the host. Avoid a second downsample on
+	# smaller screens, especially when reading signs and viewing the heroine.
+	q.render_scale = 1.0
+	q.msaa = mini(int(q.msaa), 2)
+	q.water_mirror = 0.0
+	G.quality = q

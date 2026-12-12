@@ -1,0 +1,21 @@
+[
+ {"name":"cottage_out","hour":10,"cam":[2068,26.5,-6],"look":[2056,27.5,-30],"abs":true},
+ {"name":"home_square","hour":14,"cam":[2204,20.7,40],"look":[2236,23,22],"abs":true},
+ {"name":"city_market","hour":14.59,"story":["mages","residents","residents"],"cam":[-2150,31.7,-505],"look":[-2172,33,-532],"abs":true},
+ {"name":"city_roofs","hour":16,"story":["mages","residents","residents"],"cam":[-2205.56,67.4,-524.66],"look":[-2160,60,-678],"abs":true},
+ {"name":"city_night","hour":22.5,"story":["mages","residents","residents"],"cam":[-2150,31.7,-505],"look":[-2172,33,-532],"abs":true},
+ {"name":"crown_street","hour":14.59,"story":["flowers","tour","tour"],"weather":"story","cam":[-1250,51.7,420],"look":[-1258,55,470],"abs":true},
+ {"name":"grey_lane","hour":7.9,"story":["flowers","grey","c_e3_prints"],"weather":"story","cam":[-1490,29.08,204],"look":[-1458,31.71,226],"abs":true},
+ {"name":"hill_vista","hour":11,"cam":[-1242,6,-674],"look":[-1640,60,-620],"abs":true,"rel":true},
+ {"name":"broom_meadow","hour":11,"cam":[-455,25,330],"look":[-455,0,200],"abs":true,"rel":true},
+ {"name":"cast_water","hour":15.5,"cam":[-436.7,21.5,153.65],"look":[-439.05,20.44,150],"cast":{"el":"water","form":"big","hero":[-440,150],"yaw":1.5708,"ahead":6.8,"at":[0.16,0.34,0.75]},"abs":true,"fov":43},
+ {"name":"cast_sun","hour":15.5,"cam":[-436.7,21.5,153.65],"look":[-439.05,20.44,150],"cast":{"el":"sun","form":"big","hero":[-440,150],"yaw":1.5708,"ahead":6.8,"at":[0.16,0.34,0.75]},"abs":true,"fov":43},
+ {"name":"cast_moon","hour":19.3,"cam":[-436.7,21.5,153.65],"look":[-439.05,20.44,150],"cast":{"el":"moon","form":"big","hero":[-440,150],"yaw":1.5708,"ahead":6.8,"at":[0.16,0.34,0.75]},"abs":true,"fov":43},
+ {"name":"cast_ice","hour":15.5,"cam":[-436.7,21.5,153.65],"look":[-439.05,20.44,150],"cast":{"el":"ice","form":"big","hero":[-440,150],"yaw":1.5708,"ahead":6.8,"at":[0.16,0.34,0.75]},"abs":true,"fov":43},
+ {"name":"cast_wind","hour":15.5,"cam":[-436.7,21.5,153.65],"look":[-439.05,20.44,150],"cast":{"el":"wind","form":"big","hero":[-440,150],"yaw":1.5708,"ahead":6.8,"at":[0.16,0.34,0.75]},"abs":true,"fov":43},
+ {"name":"cast_fire","hour":15.5,"cam":[-436.7,21.5,153.65],"look":[-439.05,20.44,150],"cast":{"el":"fire","form":"big","hero":[-440,150],"yaw":1.5708,"ahead":6.8,"at":[0.16,0.34,0.75]},"abs":true,"fov":43},
+ {"name":"cast_thunder","hour":15.5,"cam":[-436.7,21.5,153.65],"look":[-439.05,20.44,150],"cast":{"el":"thunder","form":"big","hero":[-440,150],"yaw":1.5708,"ahead":6.8,"at":[0.16,0.34,0.75]},"abs":true,"fov":43},
+ {"name":"cast_earth","hour":15.5,"cam":[-436.7,21.5,153.65],"look":[-439.05,20.44,150],"cast":{"el":"earth","form":"big","hero":[-440,150],"yaw":1.5708,"ahead":6.8,"at":[0.16,0.34,0.75]},"abs":true,"fov":43},
+ {"name":"lane","hour":15,"cam":[2208,19.65,37],"look":[2227,23,26],"abs":true},
+ {"name":"shutters","hour":10.8,"cam":[2212,20.5,33],"look":[2220,22,25],"abs":true}
+]

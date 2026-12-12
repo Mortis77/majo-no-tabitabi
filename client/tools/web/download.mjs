@@ -1,0 +1,140 @@
+import {t} from './text.mjs';
+// The transfer unit is one immutable piece. Nothing reaches persistent storage before
+// validation. Cache API failures (quota, private browsing) never block play.
+export const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+    x => x.toString(16).padStart(2, '0')).join('');
+
+async function checked(data, key, length) {
+    if (data.byteLength !== length || await digest(data) !== key) throw Error(t('mismatch'));
+    return data;
+}
+
+async function request(url, key, length, signal, stall, progress, retry) {
+    const abort = new AbortController();
+    const cancel = () => abort.abort(signal.reason);
+    signal.addEventListener('abort', cancel, {once: true});
+    let timer;
+    const reset = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => abort.abort(Error(t('stall'))), stall);
+    };
+    reset();
+    try {
+        const response = await fetch(url, {signal: abort.signal, cache: retry ? 'reload' : 'default'});
+        if (!response.ok) {
+            const error = Error('HTTP ' + response.status);
+            error.permanent = [401, 403, 404, 410].includes(response.status);
+            throw error;
+        }
+        const data = new Uint8Array(length);
+        const stream = response.body.getReader();
+        let at = 0;
+        for (;;) {
+            const {done, value} = await stream.read();
+            if (done) break;
+            if (!value.byteLength) continue;
+            if (value.byteLength > length - at) {
+                await stream.cancel();
+                throw Error(t('invalidSize'));
+            }
+            data.set(value, at);
+            at += value.byteLength;
+            progress(at);
+            reset();
+        }
+        return await checked(data.subarray(0, at), key, length);
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', cancel);
+    }
+}
+
+function wait(ms, signal) {
+    return new Promise((resolve, reject) => {
+        const done = () => { clearTimeout(timer); reject(signal.reason); };
+        const timer = setTimeout(() => {
+            signal.removeEventListener('abort', done);
+            resolve();
+        }, ms);
+        signal.addEventListener('abort', done, {once: true});
+    });
+}
+
+export async function cacheFor(base) {
+    try {
+        return await caches.open('majo-journey-1-' + new URL('.', base).href);
+    } catch { return null; }
+}
+
+export async function assemble(spec, {base, cache, signal, report = () => {}, slots = 4,
+    tries = 4, stall = 18000, backoff = 1000}) {
+    const target = new Uint8Array(spec.bytes);
+    let next = 0, cursor = 0;
+    const stop = new AbortController();
+    const cancel = () => stop.abort(signal.reason);
+    if (signal?.aborted) throw signal.reason;
+    signal?.addEventListener('abort', cancel, {once: true});
+    let writable = !!cache;
+    async function one() {
+        while (next < spec.parts.length && !stop.signal.aborted) {
+            const id = next++;
+            const [key, size, raw] = spec.parts[id];
+            const offset = cursor;
+            cursor += raw;
+            const url = new URL('pieces/' + key + '.bin', base).href;
+            let data;
+            if (cache) {
+                try {
+                    const found = await cache.match(url);
+                    if (found) data = await checked(new Uint8Array(await found.arrayBuffer()), key, size);
+                } catch {
+                    try { await cache.delete(url); } catch { /* ignore unavailable storage */ }
+                }
+            }
+            const hit = !!data;
+            for (let n = 0; !data; n++) {
+                stop.signal.throwIfAborted();
+                try {
+                    data = await request(url, key, size, stop.signal, stall, at => report(id, at, 'fetch'), n > 0);
+                } catch (error) {
+                    if (error.permanent || n + 1 >= tries || stop.signal.aborted) throw error;
+                    report(id, 0, 'retry', n + 1);
+                    await wait(Math.min(15000, backoff * 2 ** n), stop.signal);
+                }
+            }
+            stop.signal.throwIfAborted();
+            if (size === raw) target.set(data, offset);
+            else {
+                const stream = new Response(data).body.pipeThrough(new DecompressionStream('gzip'));
+                const bytes = await new Response(stream).arrayBuffer();
+                if (bytes.byteLength !== raw) throw Error(t('length'));
+                target.set(new Uint8Array(bytes), offset);
+            }
+            if (!hit && writable) {
+                try { await cache.put(url, new Response(data)); }
+                catch { writable = false; }
+            }
+            report(id, size, hit ? 'cache' : 'verified');
+        }
+    }
+    try {
+        await Promise.all(Array.from({length: Math.min(slots, spec.parts.length)}, one));
+        stop.signal.throwIfAborted();
+        if (cursor !== spec.bytes) throw Error(t('manifest'));
+        return target;
+    } catch (error) {
+        stop.abort(error);
+        throw error;
+    } finally {
+        signal?.removeEventListener('abort', cancel);
+    }
+}
+
+// Only prune this site's obsolete pieces after a complete, verified load.
+export async function prune(cache, base, specs) {
+    if (!cache) return;
+    const keep = new Set(specs.flatMap(s => s.parts.map(([key]) => new URL('pieces/' + key + '.bin', base).href)));
+    for (const request of await cache.keys()) {
+        if (!keep.has(request.url)) await cache.delete(request);
+    }
+}

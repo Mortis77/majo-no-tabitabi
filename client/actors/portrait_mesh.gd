@@ -1,0 +1,114 @@
+extends RefCounted
+## Bind-space proportion edits for the supplied, shared head. The transformed mesh is
+## cached on its source. Skin, UV seams, surface order and expression indices stay intact.
+const CACHE := &"atelier_portrait"
+const STEP := 0.00035
+
+
+static func fit(root: Node, id: String) -> void:
+	if id not in ["char_elaina", "char_elaina_apprentice", "char_fran"]:
+		return
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		var face := mi.name == &"akari_face"
+		if not face and mi.name != &"akari_hair":
+			continue
+		var src := mi.mesh as ArrayMesh
+		if src == null or (src.get_blend_shape_count() > 0 and src.blend_shape_mode != Mesh.BLEND_SHAPE_MODE_NORMALIZED):
+			continue
+		if face and (src.get_blend_shape_count() != 13 or src.get_surface_count() != 6):
+			continue
+		if not src.has_meta(CACHE):
+			src.set_meta(CACHE, _shape(src, face))
+		mi.mesh = src.get_meta(CACHE)
+
+
+static func _face(p: Vector3) -> Vector3:
+	var x := absf(p.x)
+	var y := p.y
+	if p.z < 0.006 or y > 1.47:
+		return p
+	var front := smoothstep(0.006, 0.053, p.z)
+	var cheek := (1.0 - smoothstep(0.0, 0.043, absf(y - 1.362))) * smoothstep(0.004, 0.041, x)
+	var jaw := 1.0 - smoothstep(1.313, 1.362, y)
+	var eye := smoothstep(1.367, 1.387, y) * (1.0 - smoothstep(1.414, 1.452, y))
+	eye *= smoothstep(0.0, 0.01, x) * (1.0 - smoothstep(0.05, 0.074, x))
+	var lips := (1.0 - smoothstep(0.012, 0.031, x)) * (1.0 - smoothstep(0.007, 0.024, absf(y - 1.345)))
+	var nose := (1.0 - smoothstep(0.0, 0.014, x)) * (1.0 - smoothstep(0.0, 0.016, absf(y - 1.374)))
+	# Widen each eye around its own centre, lower the inner lid a fraction, lift the
+	# outer corner. The sclera, moving lid, lash, iris and highlights get the same field.
+	var core := 1.0 - smoothstep(0.010, 0.025, absf(x - 0.033))
+	var dx := eye * ((x - 0.033) * (0.033 + 0.16 * core) - 0.0005)
+	var dy := eye * ((y - 1.396) * -0.052 + (x - 0.033) * 0.028 - 0.0027)
+	dx += x * (-0.04 * cheek + 0.024 * jaw + 0.20 * lips)
+	dy += 0.0045 * jaw + lips * (0.002 + smoothstep(0.004, 0.015, x) * 0.0009)
+	var dz := 0.0017 * cheek + 0.0017 * lips - 0.0016 * nose - 0.001 * jaw
+	return p + front * Vector3(signf(p.x) * dx, dy, dz)
+
+
+static func _fringe(p: Vector3) -> Vector3:
+	# Draw the long central forelock in towards the bridge, bevel its blunt tip,
+	# and pull the cheek curls out of the profile. Roots and the back mass stay put.
+	if p.z <= 0.036 or p.y < 1.32 or p.y > 1.49:
+		return p
+	var x := absf(p.x)
+	var bang := smoothstep(0.074, 0.099, p.z) * (1.0 - smoothstep(0.02, 0.046, x))
+	bang *= (1.0 - smoothstep(1.393, 1.456, p.y)) * smoothstep(1.366, 1.39, p.y)
+	var curl := smoothstep(0.036, 0.067, p.z) * smoothstep(0.033, 0.055, x)
+	curl *= smoothstep(1.32, 1.355, p.y) * (1.0 - smoothstep(1.366, 1.425, p.y))
+	var dx := -(0.006 + p.x * 0.18) * bang + 0.009 * signf(p.x) * curl
+	var dy := (0.009 + 0.26 * absf(p.x - 0.01)) * bang + 0.004 * curl
+	return p + Vector3(dx, dy, -0.006 * bang - 0.011 * curl)
+
+
+static func _shape(src: ArrayMesh, face: bool) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.resource_name = src.resource_name
+	mesh.blend_shape_mode = src.blend_shape_mode
+	for i in src.get_blend_shape_count():
+		mesh.add_blend_shape(src.get_blend_shape_name(i))
+	for surface in src.get_surface_count():
+		var base := src.surface_get_arrays(surface)
+		var shapes := src.surface_get_blend_shape_arrays(surface)
+		# Normalized targets in these GLBs hold absolute positions. Sharing the derivative
+		# across identical points also keeps the two sides of a split UV seam coincident.
+		var samples := {}
+		_deform(base, face, samples)
+		for data in shapes:
+			_deform(data, face, samples)
+		mesh.add_surface_from_arrays(src.surface_get_primitive_type(surface), base, shapes)
+		mesh.surface_set_name(surface, src.surface_get_name(surface))
+		mesh.surface_set_material(surface, src.surface_get_material(surface))
+	return mesh
+
+
+static func _deform(data: Array, face: bool, samples: Dictionary) -> void:
+	var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = data[Mesh.ARRAY_NORMAL]
+	var tangents: PackedFloat32Array = data[Mesh.ARRAY_TANGENT] if data[Mesh.ARRAY_TANGENT] != null else PackedFloat32Array()
+	for i in vertices.size():
+		var p := vertices[i]
+		if not samples.has(p):
+			var q := _face(p) if face else _fringe(p)
+			var jac := Basis.IDENTITY
+			if p != q:
+				for j in 3:
+					var pt := p + Basis.IDENTITY[j] * STEP
+					jac[j] = ((_face(pt) if face else _fringe(pt)) - q) / STEP
+			samples[p] = Transform3D(jac, q)
+		var xf: Transform3D = samples[p]
+		if xf.origin == p:
+			continue
+		vertices[i] = xf.origin
+		var n := (xf.basis.inverse().transposed() * normals[i]).normalized()
+		normals[i] = n
+		if tangents.is_empty():
+			continue
+		var t := xf.basis * Vector3(tangents[4 * i], tangents[4 * i + 1], tangents[4 * i + 2])
+		t = t.slide(n).normalized()
+		for j in 3:
+			tangents[4 * i + j] = t[j]
+	data[Mesh.ARRAY_VERTEX] = vertices
+	data[Mesh.ARRAY_NORMAL] = normals
+	if not tangents.is_empty():
+		data[Mesh.ARRAY_TANGENT] = tangents

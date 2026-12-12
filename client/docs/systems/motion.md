@@ -1,0 +1,65 @@
+# Player motion and acting
+
+The four player outfits use the supplied humanoid skeletons, clip library and expressions. The reference for the pause before a gesture and the silhouette of the free arm was the [official character demonstration](https://www.youtube.com/watch?v=QUioSVENXcI) and [in-game idle stills](https://www.fandomspot.com/genshin-impact-kokomi-vs-mona/). [Animated series stills](https://www.animeclick.it/anime/29029/majo-no-tabitabi) informed the relaxed shoulders and light grip. The poses, timing curves and revolved prop are authored here. The runtime has no media dependency on those sources.
+
+## Where the poses run
+
+- The wardrobe binds `actors/travel_motion.gd` only to the player. `Actor._process` advances the clock after the locomotion and upper-body mix. A modifier may evaluate the same frame repeatedly while spring bones substep. The wrist filter and stance anchors advance once per animation evaluation.
+- `ActorPose` applies the base demeanor, pelvis and chest offsets, foot placement, slope response and arm targets in that order. Existing cloth envelopes, inter-hand separation and brim clearance run on the result. Story reach targets have the last word. On the wall the climbing solver owns the skeleton. Facial accents are reserved for play. Explicit spell gestures can still drive the hands during a cutscene.
+- During ordinary travel both hands are empty. At rest the wrists hang on different lines to clear the satchel, with the thumb and fingers loosely curved. Breathing and a small weight transfer continue. Her occasional glance now goes to the horizon. Walking and running use the underlying arm swing. Entering combat interrupts the glance.
+- Both ankles are placed relative to the measured rest height. They stay staggered through a weight shift, with the pelvis 15 mm below rest before breathing and spell accents. In motion, a low, slowing toe can plant in world XZ. The constraint fades with lift, displacement and running speed. The existing heel and toe rays still supply height and tilt. A teleport, lost support, wall or authored reach releases the hold. Swing and airborne phases have no continuous world lock.
+- Travel yaw is shared by the hips and spine, with a damped head lead when steering. Ordinary jumps leave the hands free. A jump in a fight opens the wand hand out and returns it to the speed-dependent carrying angle. The movement controller, collision shape and stamina rules stay unchanged.
+
+## Hands, casting and riding
+
+The drawn hand and the free arm use different lines of action. The references were [series stills from episode 6](https://majotabi.jp/assets/story/6_3.jpg), [the wand close-up in 4Gamer](https://www.4gamer.net/games/338/G033856/20201216066/) and [the flying pose in episode 10](https://majotabi.jp/assets/story/10_8.jpg). [Lisa in play](https://www.hoyolab.com/article/157847) and [Mona in play](https://www.hoyolab.com/article/17037050) informed the open silhouette and the offset casting arm. The timings, 3D filaments and short-wand grip are authored for this project.
+
+The right hand alone holds the wand. The left can balance a sustained spell, gesture independently, hold a story prop or keep contact with the broom. Both hands can rest on the broom when flying. Listening and shyness can bring empty hands together. The fallback clasp never puts a second hand on a held prop.
+
+`actors/wand_motion.gd` advances once with the actor. It binds after measuring the full-size shaft. The controller retains a hidden attachment between spells, with its cloth capsule parked and grip released. The sources of a draw are as follows.
+
+| Context | Motion |
+| --- | --- |
+| Live combat | `combat.in_combat` draws the wand even before the first attack. A small wrist turn plays once on entry. In the ready stance the wrist sits 21.3 cm outside the pelvis centre for the apprentice or 23.9 cm in travel clothes, before cloth correction. |
+| Magic | Cast, charm, guard, kinkan, ritual dance and explicit broom summon clips request a draw. The normal draw takes 235 ms. A timed release shortens this to the clip's remaining lead with a 20 ms margin, down to 25 ms. Immediate attacks keep their original gameplay timing. |
+| Recovery | After a ground gesture ends or combat clears, allow a 280 ms interval for a follow-up and 295 ms to dissolve. A new request reverses the existing motion. Cancelling a charge, clearing a beam or refusing a release closes the channel loop only if it still owns the upper layer. |
+| Successful broom call | Use the existing 380 ms appearance clock for both ground and airborne starts. Turn the tip out and down, return it to the hand by 93% of the call and take the handle. Visual growth of the broom starts at 24% of the clock. Control starts on the original tick. A small floor sigil and motes leave the upper body clear. |
+| Hands occupied | Climbing, swimming, death, dismount, dialogue, an authored hide or a right-hand reach stow the prop. Passive flight never requests it, even in combat. A deliberate cast while mounted takes priority over the riding clip. |
+
+Two tapered light strips and nine tiny faceted glints follow the emerging tip. They share a mesh and use a per-instance parameter in `render/wand_light.gdshader`. They are invisible at both endpoints, have no texture and cast no shadows. The hand line and spring capsule track the visible length. The light mesh is excluded from their measurement.
+
+The arm settles toward a walking swing at 9 per second independently of the faster foot release. A step samples the source clip's hand relative to the hip before applying the carry correction. During the swing the hand moves in front of the bag at its high point and outside it on the return. The wrist filter eases toward limits of 2.14 m/s and 6 rad/s for a full carry, with the original faster limits for a cast. At rest the garment envelope interpolates adjacent bands and sectors with a 6 mm allowance, so crossing a satchel edge does not move the wrist by the width of an entire cell. The arm and cloth solver still runs last.
+
+`PlayerProps.travel_wand` builds one shared mesh with a turned wooden grip, narrow rings and a faceted stone. Its endpoints are −25 mm and +265 mm in prop Y. The attachment maps this axis to right-hand +Z, offset by (−56.5, −15.5, −12) mm. The hand frame determines shaft direction and roll separately. The four finger chains have individual curls and the thumb is solved against the bind directions. The free hand fans out on extension. After stowing, the player uses a curled finger pose for listening and shyness. A second separation pass protects the space between the fingers after a wrist is moved away from cloth. Within 14 m the finger pass uses cached local rotations.
+
+The web reference is `../majo-no-tabitabi-public/src/player/player.js` (`placeGohei`), its clip data and `docs/api/animation.md`. The controller honours `gohei: hide` for free-hand gestures. A generic hold hint on a landing or kneel cannot conjure the wand. Independent hides retain ownership. An outfit swap refits the new hand and carries breathing, weight transfer, the draw fraction and the elapsed upper one-shot across the change. A grounded landing goes directly to locomotion to avoid a single frame of the previous fall loop.
+
+`Actor.play` respects a caller's non-looping `from` in clip seconds. The animation node and the player's cast accents share the same crop and speed. The release delay is `(release − from) / speed`. For example the large moon clip uses (0.86 − 0.476) / 1.2 = 0.32 s and quick ice uses (0.27 − 0.15) / 1.25 = 0.096 s. The shared definition remains intact. Channel and guard loops have their own sustained pose.
+
+`CAST_BODY` in `actors.clips` supplies twist, lean, roll, arm, drop, rear and recoil. An anticipation, release and recovery envelope drives the shoulders, supporting hand and torso. The guided right wrist eases into a forward extension, with a higher arc for celestial and thunder gestures. Its pre-clearance target limits are 4 m/s and 13 rad/s. Final arm length, sleeve and hat constraints can displace the hand further. The empty wrist is lowered relative to the tilted brim during high gestures. Concentration and a slight smile are additive to gameplay expressions, with the surprise and sorrow shapes taking precedence. The charge emitter and follow-through ribbon use the visible tip. Aim, cost, damage and projectile simulation still use the existing spell system.
+
+`actors/ride_pose.gd` follows the grip positions, side-saddle chest turn, ankle trail, hand shapes and mount windows in the web's `src/actors/broom-pose.js`. It samples the actual `BroomMesh.shaft_rows()` in the moving holder. The nominal front and rear contacts at +266 and −254 mm shift to +265 and −242 mm at boost. When a grip would exceed the available arm and collarbone lengths, the target slides along the stem. The shoulder turns only as far as required to reach it. Head orientation is counter-rotated so the rider keeps her view. The rear hand keeps its own contact during a mounted spell, while the front hand blends back as the spell releases. Other upper-body gestures can free both hands. The existing seat and cloth modifiers follow.
+
+## Verification
+
+Run the headless suites with the repository wrapper, for example
+
+```sh
+tools/godot.sh --headless --path . -s res://tests/runner.gd -- --nosave --only=test_motion
+tools/godot.sh --headless --path . -s res://tests/runner.gd -- --nosave --only=test_wand
+tools/godot.sh --headless --path . -s res://tests/runner.gd -- --nosave --only=test_clip
+```
+
+`test_motion` samples the live modifier before pose restoration. It checks distances from the four finger chains to the shaft, thumb placement, toe stability through weight transfer, spell timing from the book, release direction, visibility, finger clearance throughout greeting transitions, riding targets and a mid-cast wardrobe change. `test_clip` checks skinned triangles and spring contacts. The tests sample specific frames and outfits. The geometry checks measure left-hand distance from the finite shaft, wrist separation during combat entry, tip motion at the first step and hand clearance while channeling. Joint distances cannot bound every rendered vertex.
+
+`test_wand` exercises in-game input in the arena. It checks that walking, sprinting, jumping, landing and selecting an element leave the hands free. It samples repeated attacks, guard, element changes during charge, a cooldown rejection, an interrupted draw, a midair call and casting while riding. The probe tracks the time-varying shaft, the actual capsule length and left-hand joint distances in the modifier. `test_combat_spar` uses a real held lesson to check combat readiness before attacking.
+
+For an off-screen comparison, choose `poise`, `grip`, `orbit`, `channel`, `weave`, `magic`, `summon`, `duel`, `release`, `airmagic`, `pace`, `hop`, `flight` or `gesture`. Use a fresh output directory per take. Add `--acting-trace=1` for skeleton-space prop endpoints and world-space toe markers.
+
+```sh
+tools/godot.sh --path . --fixed-fps 60 --disable-render-loop --disable-vsync \
+  --resolution 1x1 --position -30000,-30000 -- --offscreen --size=1280x720 \
+  --take=res://tools/look/motion_take.gd --take-out=.tmp/motion/poise --nosave --acting-view=poise
+```
+
+The five-second `magic` and `weave` takes leave spell effects off for a close inspection of the wrists. `summon` uses the broom key twice. `duel` starts and ends a held lesson, `release` and `airmagic` use the actual wind spell with effects. `tools/look/resonance_take.gd` runs eight seconds with effects. Fixed capture cadence does not measure live frame rate. The supplied locomotion clips still have separate gait phases, so sharp changes of speed can slip. A full-body one-shot can restart on an outfit swap. The gaze is aimed procedurally toward the scenery or a turn, with no tracking of arbitrary scene objects.

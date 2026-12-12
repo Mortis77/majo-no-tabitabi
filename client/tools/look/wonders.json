@@ -1,0 +1,17 @@
+[
+ {"name":"ridge","hour":10.35,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[-17,145,-365],"look":[47,175,-787],"abs":true,"fov":40},
+ {"name":"tarn","hour":10.7,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[123,99,-605],"look":[82,132,-736],"abs":true,"fov":54},
+ {"name":"fins","hour":15.6,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[-201,221,-711],"look":[32,242,-799],"abs":true,"fov":44},
+ {"name":"bay","hour":10.5,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[1268,178,-1203],"look":[880,103,-1018],"abs":true,"fov":48},
+ {"name":"forest","hour":10.5,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[953,54,-1203],"look":[882,112,-1002],"abs":true,"fov":60},
+ {"name":"isle","hour":14.95,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[1129,176,-987],"look":[1106,158,-923],"abs":true,"fov":48},
+ {"name":"spring","hour":10,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[804,167,-1096],"look":[834,142,-1051],"abs":true,"fov":55},
+ {"name":"table","hour":9.6,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[1720,131,-695],"look":[1318,73,-575],"abs":true,"fov":39},
+ {"name":"falls","hour":10.1,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[1542,53,-468],"look":[1442,70,-556],"abs":true,"fov":58},
+ {"name":"lip","hour":10.3,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[1424,139,-514],"look":[1442,86,-564],"abs":true,"fov":53},
+ {"name":"coast","hour":14.4,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[-1094,75,756],"look":[-938,35,608],"abs":true,"fov":38},
+ {"name":"arch","hour":14.65,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[-785,23,655],"look":[-857,21,635],"abs":true,"fov":46},
+ {"name":"plunge","hour":14.5,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[-1111,19,655],"look":[-1046,27,585],"abs":true,"fov":47},
+ {"name":"tree","hour":10.5,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[1668,10,-276],"look":[1640,14,-318],"abs":true,"fov":43,"rel":true},
+ {"name":"bough","hour":14.7,"weather":{"cover":0.21,"rain":0},"wtime":11.2,"cam":[1632,2,-336],"look":[1640,9,-318],"abs":true,"fov":60,"rel":true}
+]

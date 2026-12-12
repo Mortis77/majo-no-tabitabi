@@ -1,0 +1,91 @@
+[
+ {
+  "name": "front",
+  "hour": 10.4,
+  "story": [
+   "apprentice",
+   "invitation",
+   "invitation"
+  ],
+  "weather": {
+   "cover": 0.24,
+   "rain": 0
+  },
+  "her": {
+   "at": [
+    -455,
+    150
+   ],
+   "yaw": 0.25,
+   "view": 0,
+   "d": 0.715,
+   "h": 1.388,
+   "lh": 1.37,
+   "outfit": "apprentice"
+  },
+  "fov": 32
+ },
+ {
+  "name": "angle",
+  "hour": 12,
+  "weather": {
+   "cover": 0.24,
+   "rain": 0
+  },
+  "her": {
+   "at": [
+    -455,
+    150
+   ],
+   "yaw": 0.25,
+   "view": 0.78,
+   "d": 0.715,
+   "h": 1.388,
+   "lh": 1.37,
+   "outfit": "apprentice"
+  },
+  "fov": 32
+ },
+ {
+  "name": "profile",
+  "hour": 10.8,
+  "weather": {
+   "cover": 0.24,
+   "rain": 0
+  },
+  "her": {
+   "at": [
+    -455,
+    150
+   ],
+   "yaw": 0.25,
+   "view": 1.45,
+   "d": 0.715,
+   "h": 1.388,
+   "lh": 1.37,
+   "outfit": "apprentice"
+  },
+  "fov": 32
+ },
+ {
+  "name": "shade",
+  "hour": 16.1,
+  "weather": {
+   "cover": 0.24,
+   "rain": 0
+  },
+  "her": {
+   "at": [
+    -455,
+    150
+   ],
+   "yaw": 0.25,
+   "view": -0.34,
+   "d": 0.715,
+   "h": 1.388,
+   "lh": 1.37,
+   "outfit": "elaina"
+  },
+  "fov": 32
+ }
+]

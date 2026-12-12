@@ -1,0 +1,55 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
+#include "res://render/look.gdshaderinc"
+
+#include "res://render/meadow.gdshaderinc"
+
+uniform float reach = 76.0;
+varying vec3 pigment;
+varying float leaf;
+
+void vertex() {
+	vec3 anchor = MODEL_MATRIX[3].xyz;
+	float camera_d = length(CAMERA_POSITION_WORLD - anchor);
+	float keep = 1.0 - smoothstep(reach * 0.66, reach, camera_d);
+	float tone = fract(dot(anchor.xz, vec2(0.7583, 0.6241)));
+	float h = max(VERTEX.y, 0.0);
+	leaf = 1.0 - step(0.5, UV.x);
+	pigment = COLOR.rgb * (0.82 + 0.36 * tone);
+	if (keep > 0.0) {
+		float wave = sin(mv_wind.w * 2.4 + dot(anchor.xz, vec2(0.65, 0.84)));
+		vec2 gust = mv_wind.xy * mv_wind.z * (0.48 + 0.37 * wave);
+		if (leaf > 0.5) {
+			vec3 trail = meadow_contact(anchor.xz, anchor.y);
+			vec2 dx = gust * (h * 0.125) + trail.xy * 0.73;
+			vec3 sway = vec3(dx.x, -0.42 * trail.z, dx.y) * h * min(1.0, h * 2.0);
+			VERTEX += transpose(mat3(MODEL_MATRIX)) * sway / max(0.001, length(MODEL_MATRIX[1].xyz));
+		}
+		pigment *= mix(vec3(0.47, 0.62, 0.84), vec3(1.16, 1.13, 1.03), smoothstep(-0.04, 0.62, h / mix(0.28, 1.0, leaf)));
+		if (mv_season.x + mv_season.y > 0.001) {
+			vec4 season = mv_season_at(anchor.xz);
+			pigment *= mix(vec3(1.0), vec3(1.68, 0.71, 0.42), leaf * season.x * mv_season.y);
+			pigment = mix(pigment, MV_SNOW, season.x * mv_season.x * smoothstep(0.0, 0.22, h));
+		}
+	}
+	VERTEX *= keep;
+}
+
+void fragment() {
+	ALBEDO = pigment;
+	ROUGHNESS = 0.89;
+	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+}
+
+void light() {
+	if (LIGHT_IS_DIRECTIONAL) {
+		vec3 n = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+		n = normalize(mix(n, vec3(0, 1, 0), 0.69 * leaf));
+		float lit = dot(n, normalize(mat3(INV_VIEW_MATRIX) * LIGHT));
+		float key = smoothstep(-0.17, 0.14, lit);
+		float band = 0.16 + 0.46 * key + 0.38 * smoothstep(0.34, 0.81, lit);
+		DIFFUSE_LIGHT += (mv_ambient(n, key * ATTENUATION, 1.0) + LIGHT_COLOR * band * ATTENUATION) / PI;
+	} else {
+		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * max(0.0, dot(NORMAL, LIGHT)) / PI;
+	}
+}

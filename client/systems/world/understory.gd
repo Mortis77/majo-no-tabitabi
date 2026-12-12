@@ -1,0 +1,173 @@
+extends RefCounted
+## Detail is owned by LOD 0 terrain. Keep immutable, compressed 256 m slices
+## of the two maps used by the grass. Workers never touch textures or nodes.
+const Plants := preload("res://systems/world/field_plants.gd")
+const SURFACE := preload("res://render/understory.gdshader")
+const COUNT := 128
+const TYPES := 6
+const HERBS := 0
+const BRACKEN := 1
+const RUSH := 2
+const THRIFT := 3
+const SCREE := 4
+const SPIRES := 5
+const LAYER := "Understory"
+var _surfaces := []
+var _material: ShaderMaterial
+var _fields: Array[PackedByteArray] = []
+var _wood: Array[PackedByteArray] = []
+var _tier := 0
+
+
+func setup(quality: String) -> void:
+	_tier = 0 if quality == "low" else (1 if quality == "med" else 2)
+	if not _tier:
+		return
+	_material = ShaderMaterial.new()
+	_material.shader = SURFACE
+	_material.set_shader_parameter("reach", 49.0 if _tier == 1 else 76.0)
+	for i in TYPES:
+		_surfaces.append(Plants.new().make(i))
+
+
+func index_map(img: Image, woodland: bool) -> void:
+	if not _tier or img.get_size() != Vector2i(2560, 2560):
+		return
+	var layer := _wood if woodland else _fields
+	layer.clear()
+	for j in 20:
+		for i in 20:
+			var bytes := img.get_region(Rect2i(i * COUNT, j * COUNT, COUNT, COUNT)).get_data()
+			layer.append(bytes.compress(FileAccess.COMPRESSION_FASTLZ))
+
+
+# The cell's four heights also describe the actual pair of triangles.
+# Reject a dug hole, steep overhang or submerged root, even after a flood.
+func scatter(i: int, j: int, vertices: PackedVector3Array) -> Array:
+	if not _tier or _fields.is_empty() or _wood.is_empty():
+		return []
+	var k := j * 20 + i
+	var data := _fields[k].decompress(COUNT * COUNT * 8, FileAccess.COMPRESSION_FASTLZ)
+	var woods := _wood[k].decompress(COUNT * COUNT, FileAccess.COMPRESSION_FASTLZ)
+	if data.is_empty() or woods.is_empty():
+		return []
+	var batches: Array[PackedFloat32Array] = []
+	for _t in TYPES * 16:
+		batches.append(PackedFloat32Array())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = k * 73547 + 721
+	var off_x := i * 256 - 2560
+	var off_z := j * 256 - 2560
+	for v in COUNT:
+		var z := off_z + v * 2 + 1
+		for u in COUNT:
+			var cell := v * COUNT + u
+			var chance := rng.randf()
+			if chance > (0.56 if _tier == 2 else 0.32):
+				continue
+			var x := off_x + u * 2 + 1
+			var q := cell + v
+			var y := vertices[q].y
+			if y < -1.0 or y > 157.0:
+				continue
+			var addr := cell * 8
+			var path := data.decode_half(addr + 2)
+			if path < 1.62 or data.decode_half(addr + 6) > 0.13:
+				continue
+			var river := data.decode_half(addr + 4)
+			var shade := woods[cell]
+			var shore := y < 4.6
+			if path > 5.5 and shade < 84 and river > 17.0 and not shore and chance > 0.018:
+				continue
+			# Town squares, rooms, paddy plots and authored flower beds.
+			if (absi(x + 2157) < 238 and absi(z + 609) < 163) or (absi(x + 1250) < 42 and absi(z - 420) < 42):
+				continue
+			if absi(x - 2055) < 7 and absi(z + 34) < 8:
+				continue
+			if (x - 2220) ** 2 + (z - 50) ** 2 < 170 * 170 and (path > 3.4 or (x - 2220) ** 2 + (z - 50) ** 2 < 64 * 64):
+				continue
+			if (x + 1330) ** 2 + (z - 255) ** 2 < 65 * 65 or (x - 2100) ** 2 + (z + 84) ** 2 < 13 * 13:
+				continue
+			var dx := vertices[q + 1].y - y
+			var dz := vertices[q + 129].y - y
+			var bend := vertices[q + 130].y - y - dx - dz
+			if absf(bend) > 0.62 or maxf(absf(dx), absf(dz)) > 1.38:
+				continue
+			var pool := sin(x * 0.23 + sin(z * 0.43)) + sin(z * 0.56 + x * 0.16) * 0.71
+			var kind := -1
+			var size := 1.0
+			if shore or river < 11.8:
+				if y < 0.98 and river < 18.0 and chance < 0.35 + 0.15 * pool:
+					kind = SCREE
+					size = 1.67 + 0.37 * pool
+				elif y < 1.65 and river > 18.0 and chance < 0.12 + pool * 0.073:
+					kind = SCREE
+				elif river < 15.0 and chance < 0.11 + pool * 0.135:
+					kind = RUSH
+				elif y > 1.54 and chance < 0.125 + pool * 0.16:
+					kind = THRIFT
+			elif path < 4.9 and chance < 0.24 + pool * 0.20:
+				kind = HERBS if path < 2.85 or pool < 0.23 else SPIRES
+				if pool < -0.35 or path < 1.95:
+					kind = SCREE
+				size = clampf((path - 1.0) * 0.72, 0.44, 1.05)
+			elif shade > 92 and chance < (0.114 + pool * 0.109) * float(shade) / 162.0:
+				kind = BRACKEN if pool > -0.39 else SCREE
+				size = 1.18
+			elif river < 17.0 and chance < 0.038 + pool * 0.057:
+				kind = RUSH
+			elif chance < 0.017 and pool > 1.12:
+				kind = SPIRES if maxf(absf(dx), absf(dz)) < 0.53 else SCREE
+			if kind < 0:
+				continue
+			# Jitter inside the cell. No additional RNG calls in this branch:
+			# a local edit cannot reshuffle the rest of the hillside.
+			var h := (x * 371 + z * 107 + cell * 89 + cell * cell * 31) & 1023
+			var a := 0.5 + (float(h & 31) / 31.0 - 0.5) * 0.51
+			var b := 0.5 + (float(h >> 5) / 31.0 - 0.5) * 0.51
+			y += a * dx + b * dz + maxf(0, a + b - 1.0) * bend
+			if y < (-0.12 if kind == SCREE else 0.07) or absf(y - data.decode_half(addr)) > 0.91:
+				continue
+			var at := Vector3((u + a) * 2.0 - COUNT, y - 0.052, (v + b) * 2.0 - COUNT)
+			var n := Vector3(-dx, 2.0, -dz).normalized()
+			var yaw := TAU * float((h * 573) & 1023) / 1024.0
+			size *= 0.81 + float((h * 131) & 1023) * 0.00053
+			var basis := Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, yaw)
+			var rot := basis.scaled(Vector3.ONE * size)
+			# Keep small patches in 64 m cells so a corner of the forest
+			# cannot submit an entire 256 m tile to the GPU.
+			var bin := kind + TYPES * ((u >> 5) + 4 * (v >> 5))
+			batches[bin].append_array(PackedFloat32Array([
+				rot.x.x, rot.y.x, rot.z.x, at.x, rot.x.y, rot.y.y, rot.z.y, at.y,
+				rot.x.z, rot.y.z, rot.z.z, at.z]))
+	return batches
+
+
+func attach(tile: MeshInstance3D, groups: Array) -> void:
+	var old := tile.get_node_or_null(NodePath(LAYER))
+	if old:
+		tile.remove_child(old)
+		old.queue_free()
+	var layer: Node3D
+	for bin in groups.size():
+		var k := bin % TYPES
+		var batch: PackedFloat32Array = groups[bin]
+		if batch.is_empty():
+			continue
+		if not layer:
+			layer = Node3D.new()
+			layer.name = LAYER
+			tile.add_child(layer)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _surfaces[k]
+		mm.instance_count = int(batch.size() / 12.0)
+		mm.buffer = batch
+		var m := MultiMeshInstance3D.new()
+		m.multimesh = mm
+		m.name = ["Herbs", "Bracken", "Reeds", "SeaPinks", "Shingle", "Foxgloves"][k] + str(bin)
+		m.material_override = _material
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.extra_cull_margin = 0.4
+		m.visibility_range_end = (52.0 if _tier == 1 else 80.0) + mm.get_aabb().size.length() * 0.5
+		layer.add_child(m)

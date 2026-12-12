@@ -1,0 +1,112 @@
+extends RefCounted
+## One shared, opaque far mesh per baked tree species. Its crown envelope,
+## trunk, rotation, tint and distribution all come from the same world data.
+## Clusters retain a full 3D silhouette when the broom flies over the canopy.
+
+const SHADER := preload("res://render/canopy.gdshader")
+const SIDES := 7
+var meshes := {}
+var _material: ShaderMaterial
+var _verts := PackedVector3Array()
+var _normals := PackedVector3Array()
+var _uv := PackedVector2Array()
+var _indices := PackedInt32Array()
+
+
+func _point(p: Vector3, n: Vector3, kind: float, shade: float) -> void:
+	_verts.append(p)
+	_normals.append(n.normalized())
+	_uv.append(Vector2(kind, shade))
+
+
+# The belt has a crown above it and a dark underside. Offset and vary the
+# lip on each lobe, so neighbouring treetops don't read as rows of spheres.
+func _lobe(c: Vector3, r: Vector3, seed: float, kind: float, lift: float) -> void:
+	var start := _verts.size()
+	_point(c + Vector3(0.13 * r.x, r.y, 0), Vector3.UP, kind, lift)
+	_point(c - Vector3.UP * r.y * (0.18 if kind == 1.0 else 0.72), Vector3.DOWN, kind, 0.32)
+	for i in SIDES:
+		var a := TAU * float(i) / SIDES + seed
+		var d := Vector3(cos(a), 0.0, sin(a))
+		var y := 0.17 * sin(3.0 * a + seed)
+		var p := c + r * (d * (0.98 + 0.11 * sin(2.0 * a + seed)) + Vector3.UP * y)
+		_point(p, d + Vector3.UP * (0.28 + y), kind, (0.72 + y) * lift)
+		var j := start + 2 + i
+		var k := start + 2 + (i + 1) % SIDES
+		_indices.append_array(PackedInt32Array([start, j, k, start + 1, k, j]))
+
+
+func _build(row: Dictionary) -> ArrayMesh:
+	_verts.clear()
+	_normals.clear()
+	_uv.clear()
+	_indices.clear()
+	var crown: Dictionary = row.crown
+	var c := Vector3(crown.cx, crown.cy, crown.cz)
+	var r := Vector3(crown.rx, crown.ry, crown.rz)
+	var phase := float(hash(row.id) % 1207) * 0.01
+	var trunk := float(row.def.get("trunkR", 0.25))
+	# Three-sided tapered stem with its tip inside the crown.
+	for i in 3:
+		var a := TAU * i / 3.0
+		var d := Vector3(cos(a), 0, sin(a))
+		_point(d * trunk * 1.14 - Vector3.UP * 0.14, d, 0.0, 0.75)
+		_point(c + d * trunk * 0.48, d, 0.0, 1.0)
+		var j := 2 * i
+		var k := 2 * ((i + 1) % 3)
+		_indices.append_array(PackedInt32Array([j, k, j + 1, k, k + 1, j + 1]))
+	if row.def.far == "cone":
+		for i in 3:
+			var width := 1.0 - i * 0.19
+			_lobe(c + r * Vector3(0, -0.8 + i * 0.48, 0), r * Vector3(width, 0.86, width),
+				phase + i * 1.71, 1.0, 0.78 + i * 0.15)
+	else:
+		_lobe(c + Vector3.UP * (r.y * 0.16), r * Vector3(0.86, 0.88, 0.86), phase, 2.0, 1.12)
+		for i in 3:
+			var a := phase + TAU * i / 3
+			var off := Vector3(0.47 * cos(a), -0.22 + 0.16 * sin(3.7 * a), 0.47 * sin(a))
+			_lobe(c + off * r, r * Vector3(0.57, 0.62, 0.56), a, 2.0, 0.89 + 0.14 * cos(a))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = _verts
+	arr[Mesh.ARRAY_NORMAL] = _normals
+	arr[Mesh.ARRAY_TEX_UV] = _uv
+	arr[Mesh.ARRAY_INDEX] = _indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
+
+
+func add(holder: Node3D, row: Dictionary, buf: PackedFloat32Array, count: int, reach: float, shadow: float) -> MultiMeshInstance3D:
+	if row.get("kind") != "flora" or not row.has("crown") or not (row.get("def") is Dictionary) \
+			or row.def.get("kind") != "tree" or not row.def.get("far") in ["cone", "blob"] \
+			or row.has("source") or row.id == "flora_ancient" or reach < 370.0:
+		return null
+	if not meshes.has(row.id):
+		meshes[row.id] = _build(row)
+	if not _material:
+		_material = ShaderMaterial.new()
+		_material.shader = SHADER
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = meshes[row.id]
+	mm.instance_count = count
+	mm.buffer = buf
+	var block := MultiMeshInstance3D.new()
+	block.name = "canopy_" + str(row.id)
+	block.multimesh = mm
+	block.material_override = _material
+	block.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Visibility uses the batch centre. Include the horizontal half-diagonal
+	# of the batch to keep even its nearest tree inside the shadow budget.
+	var s := block.get_aabb().size
+	var radius := 0.5 * Vector2(s.x, s.z).length()
+	block.visibility_range_begin = maxf(shadow + 42.0, 186.0) + radius
+	block.visibility_range_begin_margin = 26.0
+	block.visibility_range_end = reach
+	block.visibility_range_end_margin = reach * 0.08
+	block.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DEPENDENCIES
+	holder.add_child(block)
+	return block

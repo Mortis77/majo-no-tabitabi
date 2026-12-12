@@ -1,0 +1,239 @@
+[
+ {
+  "name": "tailor",
+  "hour": 10.4,
+  "story": [
+   "apprentice",
+   "invitation",
+   "invitation"
+  ],
+  "weather": {
+   "cover": 0.22,
+   "rain": 0
+  },
+  "her": {
+   "at": [
+    -455,
+    150
+   ],
+   "yaw": 0.64,
+   "view": -0.32,
+   "d": 1.2,
+   "h": 1.4,
+   "lh": 1.25,
+   "outfit": "apprentice"
+  },
+  "fov": 32
+ },
+ {
+  "name": "travel",
+  "hour": 15.4,
+  "weather": {
+   "cover": 0.29,
+   "rain": 0
+  },
+  "her": {
+   "at": [
+    -455,
+    150
+   ],
+   "yaw": -0.6,
+   "view": 0.5,
+   "d": 1.77,
+   "h": 1.38,
+   "lh": 1.23,
+   "outfit": "elaina"
+  },
+  "fov": 36
+ },
+ {
+  "name": "dusk",
+  "hour": 17.5,
+  "weather": {
+   "cover": 0.21,
+   "rain": 0
+  },
+  "her": {
+   "at": [
+    -455,
+    150
+   ],
+   "yaw": -0.5,
+   "view": 2.68,
+   "d": 3.25,
+   "h": 1.17,
+   "lh": 1,
+   "outfit": "elaina"
+  },
+  "fov": 39
+ },
+ {
+  "name": "night",
+  "hour": 21,
+  "weather": {
+   "cover": 0.21,
+   "rain": 0
+  },
+  "her": {
+   "at": [
+    2228,
+    32
+   ],
+   "yaw": 0.5,
+   "view": -0.26,
+   "d": 1.55,
+   "h": 1.35,
+   "lh": 1.19,
+   "outfit": "apprentice"
+  },
+  "fov": 33
+ },
+ {
+  "name": "bay_flight",
+  "hour": 10.5,
+  "story": [
+   "mages",
+   "residents",
+   "residents"
+  ],
+  "weather": {
+   "cover": 0.22,
+   "rain": 0
+  },
+  "cam": [
+   1162,
+   94.5,
+   -716
+  ],
+  "look": [
+   1160,
+   93.5,
+   -720
+  ],
+  "abs": true,
+  "fly": {
+   "start": [
+    1160,
+    -720
+   ],
+   "yaw": -2.48,
+   "alt": 93,
+   "speed": 15,
+   "t": 2.2,
+   "back": 3.9,
+   "side": 1.35,
+   "up": 1.5
+  }
+ },
+ {
+  "name": "sea_skim",
+  "hour": 15.4,
+  "story": [
+   "mages",
+   "residents",
+   "residents"
+  ],
+  "weather": {
+   "cover": 0.22,
+   "rain": 0
+  },
+  "cam": [
+   2429.94,
+   2.04,
+   -300.3
+  ],
+  "look": [
+   2432.2,
+   1.3900000000000001,
+   -297
+  ],
+  "abs": true,
+  "fly": {
+   "start": [
+    2432.2,
+    -297
+   ],
+   "yaw": 0.6,
+   "alt": 0.89,
+   "speed": 15,
+   "t": 2.2,
+   "back": 3.9,
+   "side": -1.34,
+   "up": 1.15
+  }
+ },
+ {
+  "name": "ridge_flight",
+  "hour": 16.5,
+  "story": [
+   "mages",
+   "residents",
+   "residents"
+  ],
+  "weather": {
+   "cover": 0.22,
+   "rain": 0
+  },
+  "cam": [
+   -466,
+   34,
+   125
+  ],
+  "look": [
+   -455,
+   32,
+   120
+  ],
+  "abs": true,
+  "fly": {
+   "start": [
+    -465,
+    125
+   ],
+   "yaw": 2.18,
+   "alt": 32,
+   "speed": 15,
+   "t": 2.1,
+   "back": 3.9,
+   "side": 1.7,
+   "up": 1.6
+  }
+ },
+ {
+  "name": "cliff_test",
+  "hour": 10.5,
+  "story": [
+   "mages",
+   "residents",
+   "residents"
+  ],
+  "weather": {
+   "cover": 0.22,
+   "rain": 0
+  },
+  "cam": [
+   1202.16,
+   93.8,
+   -657.94
+  ],
+  "look": [
+   1199.7,
+   92.5,
+   -661.1
+  ],
+  "abs": true,
+  "fly": {
+   "start": [
+    1199.7,
+    -661.1
+   ],
+   "yaw": -2.48,
+   "alt": 92,
+   "speed": 15,
+   "t": 2.2,
+   "back": 3.9,
+   "side": 1.35,
+   "up": 1.8
+  }
+ }
+]

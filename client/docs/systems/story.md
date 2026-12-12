@@ -1,0 +1,467 @@
+# Story: quests, dialogue, cast, scenes, spar, onboarding
+
+Port of the web journey's three chapters (round 2: episodes one and two at web 2.1.0; round 4: episode two retold
+in 30 steps, episode three 「如花般的少女」 and free travel, web 079f11a: `src/story/*`, `src/core/interact.js`,
+`src/gameplay/onboarding.js`, the eclipse clock of `src/world/journey-weather.js`). Same steps, guards, numbers and
+locale text as the web; the web stays a three-chapter trial, the client is the full game: it has no trial end card
+and no download entries, and the story goes on in the client's own story layer (below). `tests/test_story.gd` plays
+the three chapters through to free travel.
+
+| System | Script | What |
+|---|---|---|
+| `interact` | `systems/interact/interact.gd` | the "press E" registry (web `core/interact.js`): nearest hotspot in reach, HUD prompt, fires on interact |
+| `cast` | `systems/cast/cast.gd` | the story people (web `episode-cast.js`): homes per step, streaming, facing, brooms, accessories |
+| `quests` | `systems/quests/quests.gd` | the quest engine (web `quests.js`); step logic in `questdefs.gd` |
+| `story` | `systems/story/story.gd` | the episodes (web `story.js`, the S): beats, outfits, providers, hotspots, update order |
+| `onboarding` | `systems/onboarding/onboarding.gd` | the journal's notes: first-use coach cards (web `gameplay/onboarding.js`) |
+
+Story helpers (children of the story node): `dialogue.gd` (web `dialogue.js`), `scenes.gd` (`episode-scenes.js`),
+`spar.gd` + `spar_lessons.gd` (`fran-spar.js`, `spar-lessons.js`), `meteor.gd` (`fran-meteor.js`), `eclipse.gd`
+(the eclipse clock), `stubs.gd` (stand-ins for combat and magic, see below).
+
+Quest data (step ids, npc, anchor, action, prompt, grant) is the web's, converted: `data/gen/quests.json`. Text:
+`story.*` keys of `data/gen/locales/zh_CN.json`.
+
+## Update order
+
+The story system's `_process` (only while `save.started`): `cast.tick` → `scenes.tick` → `spar.tick` →
+`finale.tick` → `eclipse.tick` → `quests.tick` (the web's story update). Quest checks poll 4× a second in play.
+
+## API — `G.sys("story")` (the web's S)
+
+- `current()` → the tracked quest's step (Dictionary) or null; `current_id()`; `vars()` → its counters (saved);
+  `chapter()` → 0 | 1 | 2 (the first chapter quest not done, `data/story/chapters.json` order) | 3 (free travel, with
+  three chapters); `debug()`.
+- `beats` (episode two, `mages_beats.gd`), `flowers` (episode three, `flowers_beats.gd`), `layer` (client story
+  layer, `layer.gd`), `clock` (play clock, `play_clock.gd`).
+- `finish_journey(skipped)` — the last chapter is over: 1.2 s later the epilogue and the credits (`run_epilogue`),
+  then the banner and `free_travel()` (flag `story_free`, event `story:free`, saved). `skipped` (a test jump): no credits.
+- `anchor(id) -> Vector3`, `near(p, r)` (horizontal), `ground(x, z, y_top?)` (the surface she would stand on),
+  `target(step)` (stars / hoops / the NPC's spot / the anchor), `grant({spells, abilities, flags})` (never lowers a
+  spell), `save()` (writes when a journey runs), `state()`, `flags()`, `story_state()` (`state.story`).
+- `busy` (a beat is playing), `session` (bumped by each `start()`; awaits from an older journey bail out).
+- `story_outfit()` / `sync_outfit()` — until `majo_finished` the story picks her clothes (`Wardrobe.story_outfit`): on
+  load, at her naming and before every beat. While episode three runs it is `elaina` again (web `storyOutfit`); her
+  own choice waits in `state.story.ownOutfit` and is worn again on `quest:completed flowers`
+  (`restore_own_outfit()`). `--outfit=` wins. After the journey a loaded save wears her own choice.
+- `begin_eclipse()` — the weather system's when it exists (`begin_eclipse()`), else `eclipse.gd`.
+- `dialogue.play(id | lines, {npc, vars, cam, keep_cam, skippable, skip_all})` → awaitable `{id, result, choice,
+  skipped}`. Scripts are locale arrays `story.dlg.main.<id>` / `story.dlg.side.<id>` of `{who, text, expr?, act?,
+  choices?, do?, if?, goto?, label?}`; `dialogue.hook(id, fn(arg, ctx))`, `dialogue.cond(id, fn(arg, ctx) -> bool)`.
+  Mode `talk` while it runs (back to `play` after), the camera frames a two-shot / over-the-shoulder.
+  Events `dialogue:start {id}`, `dialogue:end {id, result}`.
+- `scenes.star_pos(i)`, `scenes.hoop_pos(i)`, `scenes.burst(pos, color, scale)`, `scenes.shake(amp, dur)`.
+- `spar.active`, `spar.memory` (the recollection), `spar.stats`, `spar.last`, `spar.lessons` (`.active`, `.state`),
+  `spar.start(story: bool)`. `finale.active`, `finale.time`.
+- `ui.providers` set by `start()`: `journal` (quests), `map_markers` (quest targets + `travel_notes` / `wilds` /
+  `errands` `markers()` when those systems exist), `lore` (the journal notes of `JOURNAL_NOTES` flags).
+
+Hotspots (interact): the current talk / object step (radius 3.5, priority 8, also from the broom), the recollection
+at the trial ground once the journey is done (radius 4, priority 5), idle talks with mother / Fran / Saya after it.
+
+## Chapters and free travel
+
+`data/story/chapters.json` lists the chapter quests in order (today `apprentice`, `mages`, `flowers`); `layer.merge`
+links each to the next (`next` / `prev`), so finishing one starts the next. Episode two's end grants `majo_finished`
+and shows the ep2 banner; episode three's end grants `majo_paper` and, while it is the last listed chapter, runs
+`finish_journey()`: the credits, then free travel. In free travel nothing is gated on an unfinished chapter (trials,
+encounters and pages opened earlier stay open), the journal leads with the free-travel entry (`layer.journal_extra()`,
+text `story.quests.free.*`) and the note `story.notes.story_free.*`. A later chapter added to `chapters.json` moves
+the credits to its end: the quest before it then ends with the `story.ui.end` / `story.ui.road` banner instead.
+
+## Client story layer — `S.layer` (`systems/story/layer.gd`, data in `data/story/`)
+
+How the client adds its own story without the web repo: whole chapters, steps between the web's steps, places, people,
+weather cues and journal notes, as data, with the text in `data/locales_client.json`. All files are optional.
+
+| file | shape | what |
+|---|---|---|
+| `chapters.json` | `{chapters: [{n, quest}]}` | chapter order; the last one ends in the credits and free travel |
+| `quests.json` | `{<quest>: {main, chapter, prev, next?, steps: [step]}}` | whole client chapters or side quests |
+| `steps.json` | `{inserts: [{quest, after \| before, requires?, steps: [step]}]}` | client steps between web steps |
+| `places.json` | `{<id>: {x, z, y?, face?}}` | anchors the bake does not have (`y` absent = the ground) |
+| `cast.json` | `{<id>: {asset, tint?, hair?, set?, flyer?, homes: {"quest.step" \| "quest" \| "*": anchor}}}` | client people |
+| `cues.json` | `{<step id>: [cue name \| {cover, rain, warmth, wind}, x, z, radius]}` | the story's weather by step |
+| `notes.json` | `{notes: [flag]}` | journal notes (`story.notes.<flag>.title/.text`) |
+
+A step: `{id, kind, anchor?, npc?, prompt?, dlg?, scene?, r?, broom?, points?, flag?, hour?, travel?, grant?}`.
+Kinds: `talk` (interact by `npc` at `anchor` → dialogue `story.dlg.client.<dlg | id>` or `scene`), `object` (interact
+at `anchor`, prompt `story.prompt.<prompt>`), `reach` (within `r` m, default 12; `broom: true` = on the broom), `visit`
+(within `r` m of each of `points`, counted), `flag` (a save flag set elsewhere); the story kit adds nine more
+(`cast_at`, `carry_to`, `tie`, `rewind`, `choose`, `lead`, `follow_trail`, `listen`, `deduce`: "Story kit" below).
+`scene`: `res://…gd` or a name under `res://systems/story/client/`, a script with `static func play(S, step, ok) -> void`. `requires`: `param:<name>`
+(`--<name>` on the command line, or `layer.force[name] = true` in tests) or `flag:<name>`. Client step ids start with
+`c_` (never a web id); the objective is `story.quests.<quest>.steps.<id>`.
+
+API: `L.handles(step)` · `await L.play(step, ok)` · `L.module(dir)` · `L.anchor(id)` (INF when unknown) · `L.face(id)` ·
+`L.weather_cue(step_id)` (the weather system asks it before its own table) · `L.chapter_index()` · `L.is_last(q)` ·
+`L.next_quest(q)` · `L.notes()` · `L.journal_extra()` · `static L.force` · `static Layer.merge(defs, order, logic)`
+(called at the end of `quests._build()`). `quests.rebuild()` rebuilds the definitions (after a switch changes).
+
+Chapter modules (a chapter's own runtime, the shape of `S.flowers` / `S.beats` for web steps): for every folder
+`data/story/<dir>/` (`Layer.chapter_dirs()`), `systems/story/client/<dir>_stage.gd`, when it exists, is built once at
+the first start (`new(S)`) as a child of the layer; no file = nothing happens. The layer drives it:
+- `reset(step_id, restore)` on the first tick after every start (`restore` = a load, so props are up before the
+  step's interact and survive a load) and on every step change (`restore` false); `step_id` "" = no step.
+- `tick(dt)` every frame, and only the layer's: it sets `driven = true` when the module has that var (a module that
+  ticks itself before the layer loads it stops then); a Node module without `driven` has its own `_process` switched
+  off once it is ready.
+- optional `targets(c)` → [Vector3]: the step's map / journal markers before the step's own (null / [] = its own).
+- optional `handles(step_id)` → bool and `await play(step, ok)`: it plays a client talk / object step instead of the
+  layer's scene / dialogue (the grant and the quest's advance stay the story's).
+- `L.module(dir)` → the module | null (web-step staging can ask a chapter: e.g. who holds the bouquet) ·
+  `L.modules` {dir: module} · `L.module_targets(c)`.
+- Sample: `systems/story/client/kit_sample_stage.gd` (the kit sample's, a no-op while the sample is off).
+- Fires a chapter places (ep1's fire bowl and leaf pile, ep2's camp fire and inn candle, ep3's brazier and inn candle)
+  are `systems/fx/hearth.gd` nodes under their props (`docs/systems/fx.md`, Hearths): the ground fire's flame cards,
+  smoke, embers and light, one shared draw; the prop's `visible` lights and puts them out, `heat` dims them (the bowl's
+  embers .35, the leaf pile burning down). Lamps and lanterns stay glowing glass.
+
+Saves keep the step id (`state.quests[q].sid`) next to its index. On load the index is found again by id
+(`quests.remap_steps()`); a saved step that no longer exists (a client step switched off, removed or renamed)
+resumes at the step its insert row named (`after` → the step after it, `before` → that step).
+
+Sample (the layer's proof): `c_sampleRest`, an `object` step after episode three's `meadow` — a rest on a stone at
+the flower sea's edge (place `c_sampleStone`, prompt `story.prompt.c_sit`, two lines `story.dlg.client.c_sampleRest`).
+It is off unless `--story_sample` is given; `tests/test_story_layer.gd` switches it on.
+
+## Story kit — `S.layer.kit` (`systems/story/kit/`, EXPANSION §3 K1–K4, K6, K7)
+
+The shared pieces the expansion's scenes are written with, so a scene is data and words: nine more step kinds (K1),
+the precision prop (K2), the thinking board (K3), the broom companion (K4), the choice ledger (K6) and story time (K7).
+K5 (the flower sea's states) is episode three's own. Nothing in the kit names a chapter's ids or text; chapters add
+content only in their own folders (`data/story/<epN>/`, `data/locales_client/story_<epN>.json`). This contract is
+fixed: later changes only add fields.
+
+### Data (per chapter folder, merged like the layer's other files; an id two folders both define is warned)
+
+| file | shape | what |
+|---|---|---|
+| `props.json` | `{<prop>: prop}` | story props, shown while their step runs (below) |
+| `ledger.json` | `{<var>: default}` | K6 story vars; name them `<epN>_<name>` (vars are global across chapters) |
+| `boards.json` | `{<board>: board}` | K3 thinking boards |
+
+A prop: `{at: anchor, y?: m above the anchor, yaw?: rad, during: ["quest.step" | "quest" | "*"], shape?: "bottle" |
+"jar" | "box" | "cylinder" | "sphere", size?: [x, y, z] m, tint?: "#hex", model?: "res://….glb", part?: <craft part
+type> (a real `craft.spawn` part: the thread, knots and the rewind work on it), broken?: bool (a part: lies broken
+when shown, for `rewind`), collide?: bool (true), precision?: {…} (K2), seasons?: {<season>: {hide?: bool, tint?}}}`.
+The kit puts a prop up when the tracked step matches a `during` row and takes it down after; a part that was moved
+stays where it was left while it is still `during`.
+
+### Fields every layer step may carry (any kind, the layer's own kinds included)
+
+- `set: {var: value}` and `add: {var: n}`: ledger writes when the step is done. `clue: card | [cards]`: board cards
+  earned when it is done.
+- `card: {day, of?: days, season?, text?: key}`: the K7 calendar card when the step begins (not on a load).
+  `season: "spring" | "summer" | "autumn" | "winter"`: the story season from this step on (saved; props follow).
+  `hour` (already the layer's): the story hour at the step (`S.beats.hour`, faded).
+- `lines: {<event>: dlg}`: a short script (`story.dlg.client.<dlg>`) played on a kit event of the step: `done`
+  (before the step advances), `miss`, `rattled`, `toppled`, `bump`, `interrupt`, `wrong`. A miss line plays at most
+  once per 6 s of the journey's kit clock (a new journey or a load starts that gap afresh).
+- Fail-forward (rule 3) for every precise kind: `hint` (dlg id; default `<step id>_hint` when that script exists, else
+  the kit's coach card `story.kit.hint.<kind>`), `hint_after` (3 misses), `widen_after` (5 misses), `widen` (1.6: the
+  tolerance factor). Counters live in the step's vars: `miss`, `hinted`, `wide`. Events `kit:miss {step, kind, n,
+  why}`, `kit:hint {step}`, `kit:widen {step}`. No kind can fail outright; the worst case is the wider tolerance.
+
+### Step kinds (K1)
+
+| kind | fields (defaults) | done when | a miss | widened |
+|---|---|---|---|---|
+| `cast_at` | `anchor` \| `prop`, `element` (any) \| [..], `r` 1.5 m, `times` 1, `range` 40 m, `want` "hit" (a precision prop: "rattled") | `times` hits: her cast of a listed element passes within `r` of the target (the line from her hand) or lands within `r` (`element:applied`, its radius added); with a precision prop, its `want` event | a cast of hers within `range` that has not hit 1.5 s later; the prop's other event (`toppled` when `rattled` is wanted) | `r` × widen; the prop's tolerance (K2) |
+| `carry_to` | `prop` (a part), `anchor`, `r` 2 m | the prop (or its tied assembly) rests, let go, within `r` (horizontal, \|dy\| ≤ 2.5 m) | a let-go of it outside `r` | `r` × widen |
+| `tie` | `props: [a, b]` (parts) | a and b are one assembly (`craft.assembly_of`) | a let-go holding a or b that ties nothing between them | a let-go with a within 1.5 m × widen of b ties them |
+| `rewind` | `prop` \| `anchor`, `r` 3 m; `offer` (true \| a kind), `npc`, `offer_r` 0.8 m, `offer_h` 1.7 m | 「溯光」 restores something within `r` (`craft:restored`); with `offer` or no prop: its own target (craft `rewind.offer`, at the npc or the anchor, withdrawn when the step ends), only that one | a rewind run whose target is elsewhere | `r` × widen |
+| `choose` | `npc`?, `anchor`, `prompt`?, `dlg`, `var`, `values`? | interact (a talk with `npc`, else an object) → the script; the choice taken last writes `values[choice]` to `var` (a `do: "set:…"` in the script does the same) | — (a choice is never wrong) | — |
+| `lead` | `npc`, `anchor`, `r` 6 m, `broom` false, `points`? [anchor], `delay` 2.5 s, `gap` 2.5 m, `bumps`? [anchor], `bump_r` 1.6 m | she passed each of `points` (in order, `r`) and she and the npc are within `r` of `anchor` | a bump (her line within `bump_r` of a `bumps` anchor: the follower bumps there) | `bump_r` ÷ widen |
+| `follow_trail` | `points` [anchor \| {at, stop?: s, speed?: m/s}], `r` 4 m, `npc`? id \| [ids], `broom` false, `trail` "steps" \| "glints" \| "none", `lost` 30 m, `wait` 22 m, `race` false, `var`? | she reaches the last point (reaching a later point counts the ones before it) | going `lost` m from the next point (once per excursion) | `r`, `lost` × widen |
+| `listen` | `anchor` \| `npcs: [a, b]`, `r` 7 m, `dlg` | every line of the script was heard | interrupting them (a cast, landing the broom, or running within 2 m of a speaker) | `r` × widen; interrupts only pause |
+| `deduce` | `board`, `anchor`?, `prompt`? | every slot of the board holds its card | a wrong card | the right card for the chosen slot is marked; the slot's hint shows from `hint_after` |
+
+- `cast_at`, `carry_to`, `tie`, `rewind` need no interact; their target is marked on the map and the tracker counts
+  (`progress`). `choose` is a talk / object step (the story's hotspot). `deduce` has its own hotspot (the kit's): at
+  `anchor`, or wherever she is when the step has none (prompt `story.prompt.<prompt>`, default `story.kit.board.open`).
+- `lead` and `follow_trail` with `npc` are K4: the npc must be staged for the step (`cast.json` homes; `flyer: true`
+  for the broom). Neither fails: a follower catches up, a leader waits.
+- `follow_trail` without `npc`: marks show the next three points (footprints on foot, star glints on the broom).
+  With `race: true` the npcs do not wait (each its `speed`, default 13 m/s) and `var` gets "won" | "lost".
+- `listen`: the lines are overheard as subtitles (speaker and line, no dialogue box; she keeps control), 2.4 s +
+  0.12 s per character each, paused while she is beyond `r` or on the broom. `if` / `do` work as in dialogue; no
+  choices. Interrupted: a glance (`lines.interrupt`, else `story.kit.listen.interrupt`), the line again 3 s later.
+
+### K2 — precision prop (`precision` on a prop)
+
+`{mode: "tilt" | "window", elements: ["wind"], rattle: 4°, topple: from the shape (atan of half base / half height:
+the sample bottle 0.09 × 0.28 m ≈ 18°), soft: 4, hard: 10 m/s (window mode), reset: 1.6 s, breaks: false}`.
+Built as `systems/story/kit/precision.gd`: `PR = kit.props.precise(id)` → `PR.push(s, dir, element?, dist?)` (a gust of
+s m/s along dir; scenes and tests) → verdict · `PR.verdict(s)` · `PR.state` ("still" | "tilting" | "down") ·
+`PR.rattle_deg()` · `PR.topple_deg()` · `PR.set_wide(on)` · `PR.log_rows()`. Idle it does no per-frame work.
+- A gust: her cast of a listed element reaching the prop. Its strength is the push there in m/s (wind: the spell's own
+  cone, 19 × power × (1 − d / 14) inside 0.62 rad or within 1.5 m; a projectile landing within 1 m: 5; the wind's
+  own 6.5 m landing only lends its power to the cast). Every gust is logged:
+  `kit.props.gusts(id)` → the last 8 `{t, element, strength, dist, verdict: "soft" | "good" | "hard"}`.
+- `tilt`: a rigid body pivoting on its base edge under gravity (the kit integrates it; same inputs, same result). A
+  gust gives it 0.01 J/kg of tilt energy per m/s; past `rattle` and back upright → `prop:rattled`; past `topple` →
+  `prop:toppled`: it falls, then stands again after `reset` s (`breaks`: it shatters and a fresh one is set there).
+  The sample bottle rattles from ~2.7 m/s and topples from ~6.9 m/s: a wind cast from ~9–12 m rattles it, closer
+  knocks it over. A soft gust's miss has `why` "soft".
+- `window`: no tilt; under `soft` nothing (logged "soft"), `soft`..`hard` → `prop:rattled`, over `hard` →
+  `prop:toppled` (the scene shows what that means: the spider blown out or hurt, the butterflies lifted or scattered).
+- Events `prop:rattled {id, peak, gust}`, `prop:toppled {id, peak, gust}`, `prop:reset {id}` (`peak` in degrees).
+- Widened (the step's fail-forward): `topple` × 1.5 (≤ 40°) and `rattle` × 0.6; window: `soft` × 0.6, `hard` × 1.5.
+- Dialogue cond `gust:soft` | `gust:good` | `gust:hard`: the last gust on the current step's prop (coach lines).
+
+### K3 — thinking board (a journal-style page 「思路」, `ui/screens/board.gd`; logic `systems/story/kit/board.gd`)
+
+A board: `{slots: [{id, card, doubt?: dlg}], doubt?: dlg, done?: dlg}`. Text: `story.board.<board>.title`,
+`story.board.<board>.<slot>` (the slot's question), `story.board.<board>.<slot>.hint`, `story.board.<board>.end`
+(the question the board leaves her with, shown when it is solved); cards `story.clue.<card>.title` / `.text`.
+- Cards are earned by a step's `clue`, the dialogue hook `do: "clue:<card>"` or `kit.board.give(card)`; earned
+  cards also show among the journal's notes (`layer.notes()`). A `deduce` step gives the cards its board needs and
+  she lacks (a save past their scenes).
+- The page: earned cards in a row, the slots beside. ←/→ pick a card, ↑/↓ pick a slot, Enter / E places it, Esc
+  closes (placed cards stay). A wrong card: the slot's `doubt` → the board's → `story.kit.board.doubt`, then it goes
+  back; no penalty. Solved: the `end` question, then `done`.
+- The page opens from the deduce step's hotspot (or `kit.board.open` in a scene); the journal's own tabs are not
+  changed. Clue notes have ids `clue_<card>`. Page text `story.kit.board.cards`, `story.kit.board.keys {pick, slot,
+  put, close}`, `story.kit.board.open`, `story.kit.board.doubt`. Opened outside a deduce step: no hints, no marks. A journey that
+  starts or loads under an open page puts it away (`board.drop()`: no fade, menu mode left, its opener let go).
+- Events `clue:earned {card}`, `board:placed {board, slot, card, ok}`, `board:solved {board}`.
+- API `kit.board.give(card)` · `has(card)` · `cards()` · `await kit.board.open(board)` → solved: bool ·
+  `place(board, slot, card)` → ok · `solved(board)`.
+
+### K4 — broom companion (`kit.companions`)
+
+- Leader (`follow_trail` + `npc`): the npc goes the points ahead (flying when `broom`), stops `stop` s where a point
+  says so, waits (hovers, turns to her) while she is more than `wait` m behind and goes on when she is within
+  0.6 × `wait`. Cruise 14 m/s on the broom, 4.2 on foot, or the point's `speed`.
+- Follower (`lead` + `npc`): on foot the npc walks `gap` m behind her (runs, 6.5 m/s, while more than `gap` + 8 m
+  behind, e.g. from where the cast stood her); on the broom she flies the path Elaina flew
+  `delay` s later, 1.4 m to the side, and catches up at up to 1.4 × her speed when she falls further behind. Where
+  Elaina's line passed within `bump_r` of a `bumps` anchor (an awning), the follower bumps there: a 0.9 s stop with a
+  wobble, `kit:bump {npc, at}`, `lines.bump`, vars `bumps`.
+- An npc staged more than 60 m from her joins beside her (6 m ahead of a leader, 3 m behind a follower). A broom
+  leader flies 2.2 m over ground points (a point's `y` sets its own). With an npc leading there are no marks unless
+  the step's `trail` asks. Built as `systems/story/kit/companions.gd`.
+- API for scene scripts: `kit.companions.leader(npc, points, {broom, wait, speed, race})` · `follower(npc, {broom, delay,
+  gap, bumps, bump_r})` · `stop(npc)` · `state(npc)` → {mode, waiting, done, bumps}. The kit moves the npc through
+  `cast.air_pose` / `walk_pose` (a ring buffer of her path; nothing allocated per frame).
+
+### K6 — choice ledger (`kit.ledger`)
+
+- Vars and defaults: `data/story/<epN>/ledger.json` `{var: default}`. Values: number, string or bool.
+- Saved in `state.story.ledger` (only vars that were written). A read is the saved value, else the default: old
+  saves and saves already past a scene read the default; nothing is migrated.
+- API `get(var)` · `set(var, v)` · `add(var, n = 1)` · `all()` (defaults with the saved values over them) ·
+  `defaults()`. Event `ledger:set {var, value}`.
+- Dialogue reads it: `if: "var:<v>"` (truthy), `"var:<v>=<value>"`, `"var:<v>!=<value>"`, `"var:<v>>=<n>"` (also
+  `>`, `<=`, `<`); with the existing `!` (not) and `&` (and). Writes: `do: "set:<v>=<value>"`, `"add:<v>"`,
+  `"add:<v>=<n>"`, `"clue:<card>"`. Text: `{<v>}` in a line shows the value (layer steps and `kit.say(id, opts)`;
+  a scene script calling `S.dialogue.play` passes `{vars: kit.ledger.all()}`).
+
+### K7 — story time (`kit.time`, card `ui/screens/calendar.gd`)
+
+- `await kit.time.card({day, of, season, text})`: a story cut, not a timer: the screen fades to a calendar page (the
+  day large, the days before it crossed out, the season's mark, an optional line), Enter / E / a click after 0.8 s
+  or 4 s on its own, then fades back. Text `story.kit.cal.day {day}`, `story.kit.cal.of {day, of}`,
+  `story.kit.cal.season.<s>`, `story.kit.cal.close {key}`; `text` is any locale key. Called by a scene (its own day
+  cut) it shows at once; a step's `card` waits for the journey to be up and the scene before it (`S.busy`, play
+  mode; ≤ 20 s); no step completes under it; a journey that starts or loads under an open card puts it away
+  (`calendar.drop()`), and a card still waiting when its journey ends is let go. `kit.time.showing` · `shown`.
+- `kit.time.season` · `set_season(s)` (saved `state.story.kit.season`; "" = the world's own) · event
+  `story:season {season}`; props with `seasons` rows hide, show or tint, and the land round Fran's glade turns to
+  winter or autumn while quest `apprentice` is active (the look's seasons: docs/systems/look.md §Seasons; a 3 s fade,
+  at once on a load).
+- Hours stay the layer's `hour` field (`S.beats.hour`: dusk, night, morning, afternoon, dawn).
+
+### Save fields (all new, all defaulted; old saves load unchanged)
+
+`state.story.ledger {var: value}` · `state.story.kit {season, clues: {card: 1}, boards: {<board>: {placed: {slot:
+card}, solved: 1}}}` · a step's progress in its quest vars (`hits`, `miss`, `hinted`, `wide`, `next`, `heard`,
+`bumps`, `result`).
+
+### Sample — `data/story/kit_sample/` (`--kit_sample`, or `layer.force.kit_sample` in tests)
+
+A side quest `c_kitSample` near the journey's start with one step of every kind and each K2–K7 piece; text in
+`data/locales_client/kit_sample.json`. `tests/test_story_kit.gd` plays it with real inputs. A second quest `c_kitWays`
+(reach, visit, talk, flag; the test starts it) gives the route driver the layer's own kinds.
+
+### Route driver — `tests/story/kit_route.gd` (K0, for the chapter route tests)
+
+`await KitRoute.step(R, step_def, opts = {})` plays one client step with real inputs on the helpers of
+`tests/story/route.gd` (`R`): every kit kind and the layer's own (talk / object: `R.talk`; reach / visit / flag: travel,
+then read). `step_def` is the tracked step's id or its Dictionary; `opts.pick` picks a choose step's choice (default the
+step's `route_pick`, else 1). It plays the step right the first time: a cast from the distance a precise prop's model
+calls good (`want: toppled` → hard), the thread holding a part over its place or on the other part, the back-light at
+the prop's place, the points in order (behind a guide; ahead of a follower in hops it can keep up with, round the
+step's bumps, then to its anchor), standing in
+earshot, the board's cards by its slots. It reads the lines, puts a calendar card away and checks the step moved on.
+Misses and fail-forward stay with the kit's own tests. A board page a chapter's own beat opens
+(`kit.board.open(board)` in a scene) is solved by `await KitRoute.board(R)` (reads the lines up to it, waits out the
+page's 0.3 s key guard, sets the cards, closes it; returns solved). A chapter's route driver (hook B:
+`tests/test_story_x_<dir>.gd`, `static func route_step(R, id)`, reached through `R.has_client_route(dir)` /
+`R.client_step(dir, id)`) plays its own beats and hands every other step to `await KitRoute.step(R, id)` (the `_:` arm
+of its match).
+
+## Play clock — `S.clock` (`systems/story/play_clock.gd`)
+
+Active play time per chapter in the save: `state.story.clock = {<chapter quest> | "free": seconds}`. It counts only
+while a journey is played (mode `play` / `talk` / `cutscene`, tree not paused) with an input in the last 60 s (keys,
+mouse beyond 2 px, pad, touch, the input system's virtual presses and stick). Title, boot, menus, the credits, a
+paused tree and a minute without input are not counted. The time is frame time (time scale 1 in play).
+At each chapter's end: one log line `[clock] chapter <n> <quest>: <s> s active`, and `state.story.clockEnd[quest]`.
+Debug: F8 prints every chapter's time; `--playclock` also prints it every minute and shows it as a toast on F8 (text
+`story.clock.debug`). Nothing shows a number to the player otherwise.
+API: `K.seconds(q)` · `K.table()` · `K.key()` (the chapter counting now) · `K.active` · `K.poke()` · `K.report()` ·
+`K.idle_limit` (60 s).
+
+## Old saves
+
+Saves from before the round-4 port (episode two in its old 14 steps, no step ids) are moved once
+(`state.story.novelEdition`): `migrate_steps()` maps the old index through the old list (`OLD_MAGES`, web
+`story.js`) to the same step id in today's 30 steps, keeping the counters. A save with episode two done is offered
+episode three on load (journal + toast `story.ui.ep3`); nothing is replayed. Fixtures written by `main`'s own code:
+`tests/fixtures/story/` (see its README).
+
+## Episode two — `S.beats` (`systems/story/mages_beats.gd`, web `mages-beats.js`)
+
+Quest `mages`, 30 steps (lake, wilds, gate, guard, signs, roofs, collision, repair, heal, inquire, jeweller, grandInn,
+roofWindow, lodge, search, searchEnd, room, teach, course, stopStart, letGo, praise, bottle, wrists, residents, clue,
+return, hat, lastNight, depart). `build()` puts up the city's props once, within 700 m of `CITY`: the two signs inside
+the gate, shop plaques on the roofs, roof hatches, the cheap inn's hatch and ladder, the field shed with its bottle, the
+night's glints, Saya's lantern and the old witch's coin (the web's moon billboard is the sky's own Moon here,
+`docs/systems/sky.md`). The lessons are played, not shown: stop dead inside the ring and kick off again (`STOP_RING`), let go of the broom at least
+`LETGO_MIN` m up and call it back before the ground (twice), and the wind spell at the bottle. Progress goes into the
+step's vars (`signs{id}`, `spots{id}`, `asked{id}`, `stops`, `drops`, `rattled`); the quest engine advances on its
+checks (`questdefs.gd` `mages.*`). The flight course is the five rings from data (`scenes.gd`).
+
+API: `reset(id, restore)` · `tick(dt)` · `targets(c)` → points or null · `count(map)` · `await heal()` · `await
+ladder()` · `hour(name, fade)` → false when it is that hour already (dusk, night, morning, afternoon, dawn; sets the
+flag `journey_sun_offset` and `sky.clock_offset`) · `stop_ring()` · `bottle()` · `built` · `plaques` · `glints` ·
+`lesson`. Dialogue hooks: `coin`, `glow:who`, `pose:who=clip`. Numbers come from `data/gen/story.mages-beats.json`
+(`ROOF_SIGNS`, `SEARCH_SPOTS`, `RESIDENTS`, `STOP_RING`, `LETGO_MIN`, `HOURS`), with the web's values as fallback.
+One hour differs from the web on purpose: `dusk` (`DUSK` in `mages_beats.gd`, at 3.05, band 2.98-3.27 on the journey
+angle). The web's 2.9 stands the sun 6.5 degrees up at 17.1 h (sky.gd's arc: (cos a, .5 sin a, .42)), so every dusk
+step played in afternoon light; here dusk starts with the sun low on the hills (17.65 h, 2.4 degrees up: warm light,
+pink clouds) and the band runs into the blue hour after sunset (18.5 h). Every chapter's dusk steps share it (ep1
+dinner, day22, hearth, glade; ep2 camp, roof hatch, desk bell; ep3 brazier and lamps; the web steps grandInn,
+roofWindow, lodge). Her own regen counts daylight only, so at this dusk ten fire casts round ep3's wall would run her
+dry; the chapter's lit lamps and brazier feed her mana as the web's lit lanterns do (`_lamp_mana` in `ep3_town.gd`).
+The ladder ends 1.2 m below the hatch, so she climbs out instead of into the roof (the web clips).
+
+## Episode three — `S.flowers` (`systems/story/flowers_beats.gd`, web `flowers-beats.js`)
+
+Quest `flowers`, 15 steps (woods, canopy, snag, meadow, girl, crown, stopped, contraband, tour, inn, dawnGate, grey,
+field, rain, paper). The deep wood flown under its canopy (light shafts to follow, a soft ceiling at 11 m, the branch
+that hooks her hat), the flower sea opening out (a wake of petals behind the broom), the girl and her bouquet, the
+guards of 塔冠之国 (the bouquet snatched, handed back, given up), the walk round the walls, the night at the inn, the
+grey field half a day later, the walker in the rain, and half a year on the bookstall and the 魔法统合协会 paper
+(`ui.show_newspaper()`, `ui/screens/newspaper.gd`). Progress goes into the step's vars; the quest engine advances on
+its checks (`questdefs.gd` `flowers.*`). The story dresses her in the witch's clothes for the episode and gives her own
+choice back after it (`story_outfit` / `ownOutfit`).
+
+API: `PLAYED` (the talk / look steps `play()` handles) · `guard_left` · `grey` (0..1, the grey grade) · `fade` (-1
+unset, 0 bright, 1 faded) · `glints` · `tour` · `snag` · `wake` · `reset(id, restore)` · `tick(dt)` · `targets(c)` ·
+`handles(id)` · `await play(step, ok)` · `enter_wood()` · `dress(npc, recolor)` (the cast calls it per spawn) ·
+`bouquet()` (who holds it) · dialogue hooks `pick`, `give`, `snatch`, `wand`, `senior`, `leave`, `return`, `handover`,
+`paperCoin`.
+World and sky hooks it added: `world.set_fade(source, k, how)` / `fade_of(source)` (the baked flower-sea heads and
+stems dulled and drooped, rewritten once per change and on chunk load, never per frame) and `sky.set_custom_grade(grade,
+k)` (the web's storyGrey eased over the day grade; a forced `set_grade` still wins). The weather per step comes from
+`data/story/cues.json` (the layer), not from the beats. As on the web, the flower sea stays faded after the episode.
+
+## Interact — `G.sys("interact")`
+
+`add({get_pos: Callable(out) -> Vector3 | null, pos, radius = 2.6, priority = 0, broom = false, enabled: Callable,
+prompt: String | Callable, on_interact: Callable}) -> handle` (`handle.remove()`), `remove(h)`, `current`, `trigger()`.
+The nearest enabled hotspot within its radius (|dy| ≤ 3.2) wins, minus `priority × 100` m²; only in play, not dead,
+not from the broom unless `broom`. The HUD prompt reads `"<key>  <verb>"`. Runs at physics priority 50.
+
+## Cast — `G.sys("cast")`
+
+`get_npc(id)` → `{id, pos, anchor, air, yaw, actor, holder, broom}`, `actor(id)`, `is_present(id)` (loaded),
+`pos_of(id)`, `name_of(id)` (roadside travellers via `errands`), `stage(force)`, `air_pose(id, pos, yaw, airborne)`,
+`stand_point(id, anchor)`, `gesture(id, state)`, `accessories()`, `homes(step)`; static `set_accessory(actor,
+joint, on)` / `accessory_scale(actor, joint)`; round 4: `walk_pose(id, pos, yaw)` (moved by a beat, faces where it
+walks), `set_pose(id, pose)` (a full-body loop: sit, sit_ground, carry, kneel …), `respawn(id)`, `saya_hat()`,
+`end_talk()`, static `set_colour(actor, material_regex, hex)` (per-actor material copies). The roster is the web's
+`journey-cast` (CAST_ASSETS, CAST_TINT multiply, CAST_HAIR / CAST_SET set outright, CAST_FLYERS on brooms) plus
+`data/story/cast.json`: episode one's family, Fran and the examiner; episode two's Saya, the guards, the clerk, the
+jeweller, the old witch, three residents; episode three's flower girl, her brother, the crown town's guards and the
+bookseller (models `assets/web/models/journey/*.glb`). Homes per step follow the web (`homes(step)`), with client
+rows keyed `quest.step` | `quest` | `*`. Loads threaded within 140 m of her, freed beyond 165 m, faces her within 7 m.
+Accessories are joints of the models: `Journey_Brooch` (hers, flag `majo_brooch`), `Journey_ApprenticeHat` (Saya's,
+flag `majo_saya_hat`), scaled to 1 or 1e-5.
+
+## Quests — `G.sys("quests")`
+
+`start(id, {silent, track})`, `advance(id, to)`, `complete(id, opts, skipped)`, `is_done`, `is_active`, `active()`,
+`step_id`, `step_index`, `passed`, `at`, `tracked_id()`, `tracker()`, `targets(id)`, `journal()`, `refresh()`,
+`restore_all()`, `debug_skip_to(id, step)`, `defs`, `rebuild()`, `index_of(id, step_id)`, `remap_steps()`.
+State: `state.quests[id] = {state, step, sid, vars}` (`sid` = the step's id, round 4; saves without it load).
+Events `quest:started`, `quest:updated`, `quest:completed`. A step's logic (questdefs.gd) may have `check(c)`,
+`progress(c) -> [n, max]`, `target(c)`, `done(c)`, `enter(c)`, `exit(c)`, `after()`, `on {event: fn(payload, c)}`.
+
+## Onboarding — `G.sys("onboarding")`
+
+The web's beats (sprint, broom call / climb / boost / dive / land, heal, respawn, wheel, element tips, map, journal,
+pages, rings, shop, wardrobe, touch look), one card at a time, ≥ 20 s apart (`--tipGap=`), never while busy (story
+beat, dialogue, menu, lessons, duel). Done flags `tip_<id>`. Other systems queue their own:
+`add({id, ctx(s), check?(s), ev?: "name" | ["name", filter], max, after?, shown_only?, calm?, key?, flag?})`.
+Event `onboarding:tip {id, how}`. The settings key `hints = false` turns them off.
+
+## Events the story emits / listens to
+
+Emits: `journey:trial-impact {x, z}`, `spar:phase {phase}`, `spar:broken {pattern}`, `spar:tumble`, `spar:end
+{result, story, phase}`, `spar:lesson {id, how}`, `flag:set`, `dialogue:start/end`, `quest:*`, `spell:cast` (stand-in).
+Listens: `spell:cast {caster: "player", spell, pos, dir}` (the practice stars, attempts), `spell:clash {result:
+"block" | "reflect", defender, pos}`, `player:dodge`, `player:outfit`, `enemy:stagger/read/killed` (lessons).
+
+## What the story needs from combat and magic (until then: `stubs.gd`)
+
+`systems/story/stubs.gd` switches itself off when the real system is registered:
+- no `magic` / `spells`: {attack} throws a small charm bolt, {cast} the selected spell, el1–el6 pick an element, both
+  emit `spell:cast {caster: "player", spell, pos, dir, form: ""}`; {guard} held raises her guard.
+- no `combat`: Fran's spar runs on `spar.gd`'s own movement engine (the web's phases, windups, openings, budgets,
+  answers, tumble, outcomes) with stand-in bolts and ground marks; her raised guard blocks / reflects them and emits
+  `spell:clash`. No counter-casts, shields, beams, 对波, fusions; the wolf lessons are skipped.
+
+When combat lands, `spar.gd` calls `await combat.start_spar({mode: "story" | "recall", fran: Actor, pos, log,
+lessons, hold})` and keeps only the outcome (franResult / practiceBouts / toast), the lessons and the boss-bar-free
+bookkeeping. Combat's spar should, for the lessons (`spar_lessons.gd`): call `lessons.on_hit(open)` on her hits on
+Fran, ask `lessons.allows(phase)` before a new movement, clamp Fran's hp to `lessons.min_hp(duel)` (duel = `{phase,
+M: {last, phaseAt}}`), keep Fran in her rest while `lessons.holds`; expose `lock_extras` / `lock_target` (lock
+lesson), `spawn("wolf", …)`, `despawn(foe)` and the `enemy:*` events; offer `stop_spar()`; NOT write franResult.
+Magic: `spell:cast {caster: "player", spell, pos, dir}` for every cast, the guard via `player.play_action("guard")`.
+Weather: `begin_eclipse()` and the `journey_eclipse_*` flags (then `eclipse.gd` only forwards).
+
+## Tests
+
+- `tests/test_story.gd` — the three chapters through to free travel, one journey: chapter routes
+  `tests/story/route_ep1.gd` … `route_ep3.gd` on the helpers of `tests/story/route.gd`; each chapter saves and
+  continues from the title at three points or more; the credits, free travel kept by a save; then the recollection
+  rematch and the yield → investHeld branch. Saves in `user://test_story/`; leaves the lake and her place as it found them.
+- `tests/test_story_ep2.gd`, `tests/test_story_ep3.gd` — each chapter on its own, from its first step.
+- `tests/test_story_old.gd` — the old-save fixtures continue (step ids, counters, episode three offered, her own
+  outfit back after it, an old save in episode two played on to its end).
+- `tests/test_story_layer.gd` — chapters and links, the sample step (place, prompt, text, a save on it, its removal),
+  weather cues, the free-travel journal entry and note.
+- `tests/test_story_kit.gd` — the story kit: the ledger on its own, then the kit sample `c_kitSample` with real inputs
+  (a choice, wind casts at a post and a precision bottle, the star thread, knots, 「溯光」, footprints, overheard talk,
+  the calendar cards and seasons), fail-forward hints and widening, a save and continue mid-step, the chapter-module hook
+  on `systems/story/client/kit_sample_stage.gd`; then the route driver: `c_kitWays` and the whole sample again from a new
+  journey, every step by `tests/story/kit_route.gd` alone, no misses. `user://test_story_kit/`.
+- `tests/test_story_clock.gd` — counts in play, not idle / menus / credits / paused / title; chapter ends; saved.
+- `tests/test_story_assets.gd` — every speaker's portrait and name, cast models, `do` hooks, gestures, step places,
+  client places, weather cues, sound ids and scene scripts named by the story resolve.
+- `tests/test_story_route.gd` — the route mode's autopilot (one flown leg in CI); with `--story_route` the route
+  baseline of the three chapters (`docs/story/BASELINE-route.md`).
+- `tests/test_interact.gd` — reach, priority, height, enabled, prompt text, the key fires once, removal, play only.
+- `tests/test_onboarding.gd` — a journey of its own (`user://test_onboarding/`, nothing written headless): when a card
+  shows, busy hides it, done / skip / known, the gap between cards, `after`, `hints = false`. Resets the save state after.
+- `tests/test_save.gd` — see `docs/systems/save.md`.
+
+## Not yet
+
+- Fran's spar visuals beyond the chalk ring and the stand-in bolts (combat's).
+- The accident roof's own repaired mesh (`structures` in the web): the tiles gather, the roof does not change.
+- Lip sync and look-at of the cast while talking (the client Actor has no `say` / `look_at` yet).
