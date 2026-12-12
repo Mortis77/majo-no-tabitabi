@@ -63,6 +63,26 @@ def licences(out, web, notices):
     shutil.copyfile(ROOT / "docs/systems/score.md", folder / "score.md")
 
 
+def loading_style(web, out):
+    # This asset belongs to the browser shell, outside the engine and game packs.
+    art = (web / "docs/images/city-bank.webp").read_bytes()
+    version = hashlib.sha256(art).hexdigest()[:16]
+    css = (HERE / "shell.css").read_text()
+    (out / "journey.webp").write_bytes(art)
+    return css.replace("@@JOURNEY@@", "journey.webp?v=" + version)
+
+
+def restyle(web, out):
+    """Apply the current shell to an unpacked, verified Pages release."""
+    index = out / "index.html"
+    html = index.read_text()
+    head, start, rest = html.partition("<style>")
+    old, end, tail = rest.partition("</style>")
+    if not start or not end or "#arrival{" not in old or '<main id="arrival">' not in tail:
+        raise ValueError("Expected the inline loading style in the released game")
+    index.write_text(head + start + loading_style(web, out) + end + tail)
+
+
 def publish(raw, out, web):
     out.mkdir(parents=True, exist_ok=True)
     if out.is_relative_to(ROOT / "builds"):
@@ -87,12 +107,10 @@ def publish(raw, out, web):
     for ext in ("wasm", "pck"):
         pack[ext] = split(raw / ("index." + ext), out / "pieces")
         assert config["fileSizes"]["index." + ext] == pack[ext]["bytes"]
-    source = ROOT / "docs/images/city-approach.webp"
-    shutil.copyfile(source, out / "journey.webp")
     licences(out, web, raw / "notices.txt")
     (out / ".nojekyll").touch()
     # Inline the map so caches can never pair the old shell with a new pack manifest.
-    html = (HERE / "index.html").read_text().replace("@@STYLE@@", (HERE / "shell.css").read_text())
+    html = (HERE / "index.html").read_text().replace("@@STYLE@@", loading_style(web, out))
     text = json.loads((ROOT / "data/gen/locales/zh_CN.json").read_text())
     text.update(json.loads((ROOT / "data/locales_client.json").read_text()))
     html = re.sub(r"@@([a-z][\w.]+)@@", lambda m: escape(text[m[1]]), html)
@@ -109,11 +127,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, default=ROOT / "builds/web")
     ap.add_argument("--web", type=Path, default=os.environ.get("MAJO_WEB", ROOT.parent / "majo-no-tabitabi-public"))
-    ap.add_argument("--raw", type=Path, help="Already exported Godot directory with index.html and notices.txt")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--raw", type=Path, help="Already exported Godot directory with index.html and notices.txt")
+    mode.add_argument("--restyle", action="store_true", help="Refresh the loading style of a verified Web export in --out")
     a = ap.parse_args()
     web = a.web.resolve()
     if not (web / "CREDITS.md").is_file():
         ap.error("Pass --web pointing at the asset source checkout (for license texts).")
+    if a.restyle:
+        restyle(web, a.out.resolve())
+        return
     if a.raw:
         publish(a.raw, a.out.resolve(), web)
         return
