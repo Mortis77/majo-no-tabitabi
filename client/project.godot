@@ -13,6 +13,7 @@ config_version=5
 config/name="魔女之旅 · 骑帚旅行"
 config/description="Unofficial non-profit fan game client (port of the web edition)."
 config/version="0.2.0"
+config/quit_on_go_back.android=false
 run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 boot_splash/bg_color=Color(0.054, 0.066, 0.12, 1)
@@ -33,6 +34,11 @@ window/size/viewport_height=1080
 window/size/mode=0
 window/stretch/mode="disabled"
 window/vsync/vsync_mode=1
+window/handheld/orientation.android=0
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch.android=false
 
 [internationalization]
 
@@ -47,11 +53,15 @@ common/physics_ticks_per_second=60
 
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.web="gl_compatibility"
+renderer/rendering_method.android="gl_compatibility"
+rendering_device/fallback_to_opengl3.android=true
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
 anti_aliasing/quality/use_taa=true
 anti_aliasing/quality/use_taa.web=false
 anti_aliasing/quality/msaa_3d.web=0
+anti_aliasing/quality/use_taa.android=false
+anti_aliasing/quality/msaa_3d.android=0
 environment/defaults/default_clear_color=Color(0.054, 0.066, 0.12, 1)
 
 [importer_defaults]
