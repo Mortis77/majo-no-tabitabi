@@ -125,7 +125,7 @@ R2 ui (grimoire / travel-journal look, `ui.md` "Grimoire round").
 | Ending: epilogue lines, credits roll with 「制作」 verbatim and 「同行者」 | `src/ui/ceremony.js`, `ui.credits.*` | R2 | wip | gallery `ending`, `credits`; `tests/test_story.gd` credits roll; gap: borrowed-work section skipped |
 | Element-status pips and reaction call-outs | `src/ui/reactions.js` | R2 | wip | gallery `reactions`; gap: no web capture to compare |
 | Episode registry drives journal chapters, map stamps, country cards (12-episode ready) | `src/data/episodes.js`, `ui.md` "Adding an episode" | R2 | wip | `tests/test_data.gd` episodes; gap: third-episode-as-data test missing |
-| Touch controls, phone layout | `src/ui/touch.js` | — | n/a | web edition only (phones keep playing the web) |
+| Touch controls, phone layout | `src/ui/touch.js` | Android | preview | `ui/screens/touch.gd` and `tests/test_touch.gd` cover native multi-touch, the wheel, map and lifecycle. Hardware testing remains. |
 
 ## Settings
 
@@ -149,7 +149,7 @@ R2 ui (panel) unless noted; defaults from `defaultSettings()` (data/gen `core.sa
 | Cinematic camera (slow motion, cuts, flashes) (`cinematic`, default true) | `src/core/save.js` defaultSettings | R2 | wip | default in `tests/test_save.gd`; gap: persistence across restart untested, effect unchecked |
 | Key rebinding (`keys`, default {}) | `src/core/save.js` defaultSettings | R2 | wip | default in `tests/test_save.gd`; gap: persistence across restart untested, effect unchecked |
 | Sprint hold / toggle (`sprintMode`, default "hold") | `src/core/save.js` defaultSettings | R2 | wip | default in `tests/test_save.gd`; gap: persistence across restart untested, effect unchecked |
-| Touch settings (touch, touchSize, touchAlpha, touchSens) and keep1080 | `defaultSettings` | — | n/a | phone-only |
+| Touch settings (touch, touchSize, touchAlpha, touchSens) and keep1080 | `defaultSettings` | Android | partial | Native touch is always available. Size, opacity and sensitivity are adjustable. Quality controls the 3D cap, including 1080 on high. |
 | Desktop display settings: window mode, resolution, vsync, render scale | client only | R4 | wip | `tests/test_save.gd`: display, vsync defaults only; gap: modes untested |
 
 ## Story: both episodes
@@ -233,7 +233,7 @@ R2 story (taught in context on the journal notes / coach card).
 | Onboarding beat rings: 骑着扫帚穿过光环就开始计时，按时飞完能拿奖牌 | `src/gameplay/onboarding.js` BEATS | R2 | wip | beat queued (generic flow); gap: trigger needs R4 activities |
 | Onboarding beat shop: 魔法使之国旅店的柜台，能用星屑换来成长：体力、魔力、扫帚、魔… | `src/gameplay/onboarding.js` BEATS | R2 | wip | beat queued (generic flow); gap: per-beat trigger untested |
 | Onboarding beat wardrobe: 打开手记（…），在「衣装」一页挑选 | `src/gameplay/onboarding.js` BEATS | R2 | wip | beat queued (generic flow); gap: per-beat trigger untested |
-| Onboarding beat touch_look: 在屏幕右半边拖动转动视角，左下的摇杆移动 | `src/gameplay/onboarding.js` BEATS | — | n/a | phone-only beat (touch controls stay in the web edition) |
+| Onboarding beat touch_look: 在屏幕右半边拖动转动视角，左下的摇杆移动 | `src/gameplay/onboarding.js` BEATS | Android | done | Counts camera drags and aimed attacks independently of menu gestures. `tests/test_touch.gd` checks the 180-unit threshold. |
 | Movement hint climb: 往上推着攀上去；… 向上一跃，… 松手 | `src/player/move-hints.js` | R2 | wip | unverified: movement hints have no test |
 | Movement hint winded: 在平地上歇一歇，等花环满了再跑、再攀 | `src/player/move-hints.js` | R2 | wip | unverified: movement hints have no test |
 | Movement hint swim: 按住 … 快游一段 | `src/player/move-hints.js` | R2 | wip | unverified: movement hints have no test |
