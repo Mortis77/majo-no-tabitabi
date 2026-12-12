@@ -1,0 +1,70 @@
+* {box-sizing:border-box}
+:root {color-scheme:dark;--gold:#f4dba1;--ink:#192b49;--serif:"Songti SC",STSong,"Noto Serif CJK SC","Source Han Serif SC",SimSun,serif}
+body {margin:0;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;min-height:100vh;min-height:100svh;padding:clamp(18px,5vh,54px) 5%;background:#173754;color:#fffcf1;font:16px/1.6 system-ui,sans-serif}
+.sky {position:fixed;inset:0;z-index:-1;background:
+  linear-gradient(0deg,#091a36c2,transparent 28%),
+  linear-gradient(90deg,#0c2141ed,#153554b5 32%,transparent 64%),
+  url(./sea.webp) 65% 46% /cover}
+a {color:inherit;text-decoration:none}
+a:focus-visible,button:focus-visible {outline:3px solid #ffdc83;outline-offset:5px}
+.icons {width:0;height:0;position:absolute}
+svg {width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+header,footer,.subtitle,.choice,.actions,.file,.links,.file>span {display:flex;align-items:center}
+header {gap:14px;font:14px Georgia,serif;letter-spacing:.29em;color:var(--gold);text-shadow:0 1px 4px #09193099}
+header svg {width:48px;height:48px;stroke-width:1.4}
+main {width:fit-content;margin:3.5vh 0 4vh 5vw;text-shadow:0 3px 20px #07132a7a}
+h1,h2,.subtitle {margin:0;font-family:var(--serif);font-weight:600}
+h1 {font-size:clamp(68px,7.65vw,142px);line-height:1.32;letter-spacing:.095em}
+.subtitle {color:var(--gold);gap:14px;font-size:clamp(21px,2.05vw,38px);letter-spacing:.55em;margin:9px 4% 0 0}
+.subtitle svg {width:.6em}
+.subtitle svg:nth-last-child(2) {margin-left:-.55em}
+.subtitle span {flex:1;height:1px;background:linear-gradient(90deg,transparent,currentColor)}
+.subtitle span:last-child {transform:rotate(180deg)}
+.intro {font:clamp(16px,1.3vw,24px)/1.7 var(--serif);letter-spacing:.12em;margin:4.6vh 0}
+.actions {gap:16px}
+.choice {justify-content:center;gap:.64em;font:600 clamp(16px,1.12vw,22px) var(--serif);letter-spacing:.1em;width:11em;height:3.2em;color:#fff5da;background:#122944ad;border:1px solid #f4dba1c0;border-radius:4px;box-shadow:0 4px 24px #10193726;transition:transform .2s,background-color .2s;text-shadow:none}
+.play {background:#f7e5ba;color:var(--ink);border-color:#ffefc9;outline:1px solid #9b81538c;outline-offset:-5px}
+.play svg {width:.95em}
+.choice:hover {transform:translateY(-3px);background:#224866}
+.play:hover {background:#fff3d8}
+.hint {font-size:13px;letter-spacing:.05em;margin:17px 0 0;color:#ecf3ff}
+footer,.file,.links {justify-content:space-between}
+footer {font-size:12px;letter-spacing:.12em;color:#fff9ea}
+dialog {border:1px solid #f8dca6af;color:#fff8ea;padding:28px clamp(20px,4vw,36px);width:min(460px,92vw);background:linear-gradient(150deg,#203f60,#112641);box-shadow:0 15px 100px #06142666;border-radius:8px}
+dialog::backdrop {background:#07152cb8;backdrop-filter:blur(7px)}
+dialog h2 {font-size:25px;letter-spacing:.14em;margin-bottom:22px}
+button {position:absolute;right:16px;top:16px;background:none;color:inherit;border:0;cursor:pointer;font-size:25px;width:40px;height:40px}
+.file {border:1px solid #f4dba17d;padding:13px 16px;margin-bottom:12px;border-radius:4px;font-weight:600}
+.file:hover {background:#ffffff15;border-color:var(--gold)}
+.file>span:first-child {flex-direction:column;align-items:start}
+.file>span:last-child {font-size:13px;gap:10px;color:var(--gold)}
+small,dialog p {font-size:13px;color:#d5e3f9;font-weight:400}
+.links {font-size:14px;color:var(--gold);margin-top:20px}
+.links a:hover {text-decoration:underline}
+@media (max-aspect-ratio:1/1) {
+ .sky {background:linear-gradient(0deg,#0f2544 25%,#102945d6 33%,transparent 65%,#0f254460),url(./sea.webp) 73% 0 /auto 75% no-repeat}
+ main {margin:auto auto 5svh;text-align:center}
+ h1 {font-size:clamp(48px,13vw,94px);padding-left:.09em}
+ .subtitle {font-size:clamp(17px,4.5vw,27px);margin-right:0}
+ .intro {margin:2.5vh 0;font-size:clamp(14px,3.6vw,18px)}
+ .actions {justify-content:center;gap:10px}
+ .choice {width:min(41vw,11em);font-size:clamp(14px,3.7vw,18px);letter-spacing:.05em;gap:6px}
+ .hint {font-size:12px}
+ footer {letter-spacing:.02em;font-size:11px}
+}
+@media (max-height:530px) and (orientation:landscape) {
+ body {padding:12px 5%}
+ main {margin:8px 0}
+ header,footer,.hint {font-size:11px}
+ header svg {width:30px;height:30px}
+ h1 {font-size:9vw;line-height:1.15}
+ .subtitle {margin-top:0;font-size:17px}
+ .intro {display:none}
+ .actions {margin-top:5vh;gap:10px}
+ .choice {font-size:14px;width:min(9.8em,23vw);letter-spacing:0;gap:4px}
+ .hint {margin-top:10px}
+}
+@media (prefers-reduced-motion:reduce) {
+ .choice {transition:none}
+ .choice:hover {transform:none}
+}

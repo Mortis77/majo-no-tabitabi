@@ -1,0 +1,560 @@
+extends RefCounted
+## Player-only acting layer. Advance once with the clip clock. The modifier can
+## evaluate the same clean sample repeatedly (mirrors, hit stop and warm-up).
+const TOES := Vector3(0, -0.084, 0.122)
+const RELEASE_WINDOW := 0.153
+const CHANNELS := ["cast_channel", "guard", "kinkan_charge"]
+var ride := preload("res://actors/ride_pose.gd").new()
+var rest := 0.0
+var carry := 0.0
+var stride := 0.0
+var _settled := 0.0
+var glance := 0.0
+var breath := 0.0
+var turn := 0.0
+var travel := 0.0
+var speed := 0.0
+var channel := 0.0
+var concentration := 0.0
+var grip := 0.0
+var windup := 0.0
+var strike := 0.0
+var trail := 0.0
+var release_time := 0.0
+var clip_start := 0.0
+var _gesture := 0.0
+var _weight := 0.0
+var _phase := 0.0
+var _here := 0.0
+var _heading := 0.0
+var _has_heading := false
+var focus := preload("res://actors/wand_motion.gd").new()
+var relaxed := 0.0
+var _cast: Dictionary = {}
+var _quick := false
+var _free := 0.0
+var _move := 0.0
+var _arc := 0.0
+var _push := 0.0
+var _high := 0.0
+var _air := 0.0
+var _wrist := Transform3D.IDENTITY
+var _sample := -1
+var _handoff := 0.0
+var _palm := Transform3D.IDENTITY
+var _palm_frame := -1
+var _frame := 0
+var _last_contact := -1
+var _support := PackedByteArray([0, 0])
+var _pin := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _prev_toe := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _age := Vector2.ZERO
+var _step := 0.0
+var _active := false
+var _apprentice := false
+var _fingers: Array[Quaternion] = []
+var _open: Array[Quaternion] = []
+var _body: Dictionary = {}
+
+
+func _init() -> void:
+	var clips = G.data("actors.clips", {})
+	if clips is Dictionary:
+		_body = clips.get("CAST_BODY", {})
+
+
+## A wardrobe swap keeps the breathing and movement clocks but refits
+## the fingers and contacts to the new skeleton.
+func inherit_timing(old) -> void:
+	_phase = old._phase
+	_here = old._here
+	rest = old.rest
+	_move = old._move
+	_settled = old._settled
+	turn = old.turn
+	travel = old.travel
+	glance = old.glance
+	channel = old.channel
+	concentration = old.concentration
+	focus.inherit_timing(old.focus)
+	grip = old.grip
+	relaxed = old.relaxed
+	ride.boost = old.ride.boost
+
+
+func reset_contacts() -> void:
+	_support.fill(0)
+	_prev_toe.fill(Vector3.ZERO)
+	_age = Vector2.ZERO
+	_has_heading = false
+
+
+## A new upper clip can replace an old one without changing the through-pose
+## time of the spell. Both the quick crop and a caller's crop are in clip seconds.
+func cue(d: Dictionary, rate: float) -> void:
+	clip_start = float(d.get("from", 0.0))
+	var name: String = d.get("clip", "")
+	_cast = _body.get(name, {}) if d.has("release") else {}
+	_high = 1.0 if name in ["Cast_Sun", "Cast_Moon", "Cast_Thunder"] else 0.0
+	release_time = maxf(0.0, float(d.get("release", 0.0)) - clip_start) / maxf(0.01, rate)
+	_quick = release_time < 0.16
+	windup = 0.0
+	strike = 0.0
+	trail = 0.0
+
+
+func _spell(t: float, blend: float) -> void:
+	_arc = 0.0
+	_push = 0.0
+	windup = 0.0
+	strike = 0.0
+	trail = 0.0
+	if _cast.is_empty() or blend <= 0.001:
+		return
+	var d := t - release_time
+	var snap := minf(RELEASE_WINDOW, release_time * 0.68)
+	var span := 0.26 if _quick else 0.36
+	var k := blend * (0.75 if _quick else 1.0)
+	_arc = blend * (1.0 - smoothstep(0.13, span + 0.14, d))
+	_push = smoothstep(-snap, -0.024 if not _quick else -0.011, d) * (1.0 - smoothstep(0.04, span, d))
+	windup = k * smoothstep(0.0, maxf(0.01, release_time - snap), t) * (1.0 - smoothstep(-snap, 0.012, d))
+	strike = k * smoothstep(-snap, 0.012, d) * (1.0 - smoothstep(0.035, span, d))
+	trail = k * smoothstep(0.0, 0.105, d) * (1.0 - smoothstep(0.105, span + 0.09, d))
+
+
+func advance(a, dt: float) -> void:
+	_step = maxf(0.0, dt)
+	_frame += 1
+	focus.advance(a, _step, release_time)
+	grip = focus.grip
+	_handoff = maxf(0.0, _handoff - _step)
+	if grip > 0.0 or a.current == "broom_dismount":
+		_handoff = 0.38
+	relaxed = 0.0
+	_active = (G.mode == "play" or (G.mode == "cutscene" and grip > 0.0)) and not a.pose.climbing
+	if not _active:
+		reset_contacts()
+		_sample = -1
+		_handoff = 0.0
+		_here = 0.0
+		glance = 0.0
+		rest = 0.0
+		turn = 0.0
+		channel = 0.0
+		carry = 0.0
+		_settled = 0.0
+		stride = 0.0
+		concentration = 0.0
+		windup = 0.0
+		strike = 0.0
+		trail = 0.0
+		return
+	ride.advance(a, dt)
+	_apprentice = a.asset_id == "char_elaina_apprentice"
+	var moving: bool = a.current == "move" and not a.busy
+	var on_feet: bool = moving or a.current == "idle"
+	speed = float(a._move_v * a._ground_k) if moving else 0.0
+	var top: String = a.upper_state
+	var blend: float = a._u
+	var quiet: bool = on_feet and speed < 0.12
+	_phase += dt * (1.67 + 0.56 * a.exert + 0.09 * sin(_phase * 0.43))
+	breath = sin(_phase) * 0.84 + sin(2.0 * _phase - 1.07) * 0.16
+	_here = _here + dt if quiet and top == "" and focus.amount == 0.0 else 0.0
+	var cycle := fmod(_here, 8.9)
+	var attention := smoothstep(1.56, 2.54, cycle) * (1.0 - smoothstep(2.98, 4.13, cycle))
+	glance = lerpf(glance, attention, 1.0 - exp(-8.5 * dt))
+	var k := 1.0 - exp(-12.0 * dt)
+	var sk: Skeleton3D = a.skeleton
+	var axis := sk.global_basis.z
+	var yaw := atan2(axis.x, axis.z)
+	var delta := angle_difference(_heading, yaw) if _has_heading else 0.0
+	_has_heading = true
+	_heading = yaw
+	var steer := clampf(delta / maxf(dt, 0.001) * 0.27, -1.0, 1.0) if moving and absf(delta) < 0.7 else 0.0
+	turn = lerpf(turn, steer, 1.0 - exp(-9.0 * dt))
+	travel = lerpf(travel, float(a.leg_yaw) if moving else 0.0, k)
+	_move = lerpf(_move, smoothstep(0.05, 0.86, speed), k)
+	_weight = clampf(float(a.pose.strength) / 1.6, 0.0, 1.2)
+	var stance := (1.0 - smoothstep(0.06, 0.72, speed)) if on_feet else 0.0
+	rest = lerpf(rest, stance, 1.0 - exp(-(9.0 if quiet else 24.0) * dt))
+	var casting := top.begins_with("cast_") or top.begins_with("kinkan_") or top.begins_with("charm_")
+	_spell(a._uone.t, blend if casting else 0.0)
+	_air = float(a.pose.w.air) * (1.0 - blend)
+	channel = lerpf(channel, 1.0 if top in CHANNELS else 0.0, k)
+	concentration = lerpf(concentration, maxf(channel * 0.68, maxf(windup, strike)), k)
+	_gesture = blend
+	var allowed := grip * (1.0 - smoothstep(0.0, 0.86, blend))
+	# Feet can unplant immediately. Give the cuff more time to clear
+	# the bag as the arm begins its first backward swing.
+	_settled = lerpf(_settled, stance, 1.0 - exp(-(9.0 if on_feet else 24.0) * dt))
+	carry = minf(1.0, _settled * allowed * _weight)
+	relaxed = minf(1.0, _settled * (1.0 - grip) * (1.0 - blend) * _weight) if on_feet else 0.0
+	stride = minf(1.0, _move * allowed * _weight) if on_feet else 0.0
+	_free = (1.0 - blend) * minf(1.0, _weight) if on_feet else 0.0
+
+
+## Match the player's first look toward a turn, then let the shoulders
+## follow and the hips take the stride. Preserve the underlying clip accents.
+func body(m, sk: Skeleton3D) -> void:
+	if not _active or _weight < 0.001:
+		return
+	var b: Dictionary = m._b
+	var quiet := minf(1.0, rest) * (1.0 - _gesture)
+	var look := quiet * glance
+	var ease := 1.0 - _gesture * 0.83
+	var curl := 0.0
+	var pitch := 0.0
+	var bank := 0.0
+	var dip := 0.0
+	var arm := 0.0
+	var play := minf(1.0, windup + strike + trail)
+	if play > 0.0:
+		curl = float(_cast.tw) * (strike * 0.64 - windup * 0.46 + trail * 0.08)
+		pitch = float(_cast.lean) * strike * 0.61 - float(_cast.get("rear", 0.066)) * windup - float(_cast.recoil) * trail
+		bank = float(_cast.roll) * (strike - windup * 0.72)
+		arm = float(_cast.arm) * (0.32 * windup + 0.59 * strike + 0.22 * trail)
+		dip = float(_cast.drop) * (0.38 * windup + 0.68 * strike + 0.14 * trail)
+	var hip := sk.get_bone_global_pose(b.hips)
+	var hips_twist := travel * _move * 0.76 + curl * 0.27
+	var bias: float = m._stance * 0.019 * rest
+	hip.origin.x += (bias - (0.017 * windup - 0.01 * strike) * rest) * _weight
+	# The imported idle root crouches about 4 cm below the measured rest
+	# height. Leave knee travel for the weight transfer and spell recoil.
+	if m.support > 0.001 and m.reach.FL == null and m.reach.FR == null:
+		var tall := sk.get_bone_global_rest(b.hips).origin.y - 0.015
+		hip.origin.y = lerpf(hip.origin.y, tall + 0.002 * breath - dip * 0.72, minf(rest * _weight, 1.0))
+	hip.basis = Basis(Vector3.UP, hips_twist * _weight) * hip.basis
+	sk.set_bone_global_pose(b.hips, hip)
+	var counter := -travel * _move * 0.70
+	var spine := counter + curl * 0.73 + turn * 0.09 * ease - look * 0.075
+	var rise := quiet * breath * 0.014
+	var fold := pitch + channel * 0.045 - rise
+	_tilt(sk, b.spine, Vector3(fold * 0.51, spine * 0.61, bank * 0.4 - turn * 0.028))
+	_tilt(sk, b.chest, Vector3(fold * 0.49 - 0.021 * quiet, spine * 0.39, bank * 0.6 - quiet * 0.018))
+	var gaze := turn * ease * 0.18 - curl * 0.78 - look * 0.38 + quiet * 0.033 * sin(_phase * 0.55)
+	var nod := -0.053 * look - pitch * 0.61 + rise * 0.34 + 0.029 * strike
+	var tilt := -0.06 * look - bank * 0.56 + 0.024 * turn
+	_tilt(sk, b.neck, Vector3(nod * 0.42, gaze * 0.43, tilt * 0.45))
+	_tilt(sk, b.head, Vector3(nod * 0.58, gaze * 0.57, tilt * 0.55))
+	_tilt(sk, b.shoulderR, Vector3(0, 0.042 * quiet + 0.075 * strike, -rise - 0.054 * look))
+	_tilt(sk, b.shoulderL, Vector3(0, -0.027 * quiet - 0.063 * strike, rise * 0.7))
+	if arm > 0.0 and m.reach.L == null:
+		_tilt(sk, b.armL, Vector3(-arm * 0.33, arm * 0.29, arm))
+		_tilt(sk, b.foreL, Vector3(0, 0, -arm * 0.53))
+	if m.support > 0.001 and m.reach.FL == null and m.reach.FR == null:
+		var feet := minf(1.0, rest * _weight)
+		var tick := _last_contact != _frame and _step > 0.0
+		_contact(m, sk, 0, b.thighL, b.kneeL, b.footL, feet, tick)
+		_contact(m, sk, 1, b.thighR, b.kneeR, b.footR, feet, tick)
+		_last_contact = _frame
+
+
+func _tilt(sk: Skeleton3D, bone: int, v: Vector3) -> void:
+	if bone >= 0 and v.length_squared() > 0.00000001:
+		sk.set_bone_pose_rotation(bone, sk.get_bone_pose_rotation(bone) * Quaternion.from_euler(v * _weight))
+
+
+## Set both resting feet before applying slope and stair offsets. While moving,
+## follow the planted toe in world XZ until heel lift or a change of heading.
+func _contact(m, sk: Skeleton3D, side: int, thigh: int, knee: int, foot: int, still: float, tick: bool) -> void:
+	if mini(thigh, mini(knee, foot)) < 0:
+		return
+	var left := side == 0
+	var sign_x := 1.0 if left else -1.0
+	var ankle := sk.get_bone_global_pose(foot)
+	var base := sk.get_bone_global_rest(foot)
+	var h := clampf(base.origin.y, 0.108, 0.139)
+	var target := Vector3(sign_x * (0.068 if _apprentice else 0.076), h, 0.065 if left else -0.078)
+	var new_pos := ankle.origin.lerp(target, still)
+	var yaw := sign_x * (0.049 if _apprentice else 0.091)
+	var angle := ankle.basis.orthonormalized().slerp(Basis(Vector3.UP, yaw) * base.basis.orthonormalized(), still)
+	var stance := sk.global_transform * (ankle * TOES)
+	var offset := _pin[side] - stance
+	offset.y = 0.0
+	var lift := ankle.origin.y - h
+	if tick:
+		# In a run the ankle can already be low while the toe is still
+		# swinging forward. Wait for it to slow down before acquiring a pin.
+		var step := stance - _prev_toe[side]
+		_prev_toe[side] = stance
+		step.y = 0.0
+		var grounded := speed < 2.8 or step.length() < maxf(2.2, speed * 0.45) * _step
+		var eligible: bool = speed > 0.31 and m.support > 0.23 and absf(turn) < 0.94
+		if not eligible or lift > 0.092 or offset.length_squared() > 0.0784:
+			_support[side] = 0
+			_age[side] = 0.0
+		if eligible and grounded and _support[side] == 0 and lift < 0.043:
+			_pin[side] = stance
+			offset = Vector3.ZERO
+			_support[side] = 1
+		if _support[side]:
+			_age[side] += _step
+	if _support[side]:
+		var hold := (1.0 - smoothstep(0.034, 0.092, lift)) * smoothstep(0.0, 0.038, _age[side])
+		hold *= (1.0 - smoothstep(0.14, 0.28, offset.length())) * (1.0 - still)
+		hold *= 1.0 - 0.49 * smoothstep(3.2, 8.5, speed)
+		new_pos += sk.global_basis.inverse() * offset * (hold * _weight)
+	if new_pos.distance_squared_to(ankle.origin) < 0.00000001 and still < 0.001:
+		return
+	m._leg_two_bone(sk, thigh, knee, foot, new_pos, Basis(Vector3.UP, travel) * Vector3.BACK, still)
+	var placed := sk.get_bone_global_pose(foot)
+	placed.basis = angle
+	sk.set_bone_global_pose(foot, placed)
+
+
+func hands(m, sk: Skeleton3D) -> void:
+	if not _active or _weight < 0.001:
+		return
+	var b: Dictionary = m._b
+	if ride.brace > 0.001:
+		ride.apply(m, sk)
+	var right: bool = m.reach.R == null and m._holding(0) and grip > 0.0
+	var free: bool = m.reach.L == null and not m._holding(1) and ride.brace < 0.001
+	var lift: float = focus.lift * carry
+	var gait := stride * (1.0 - carry)
+	if relaxed > 0.001 and m.reach.R == null:
+		# A small asymmetry around the satchel. Lower the wrist and let
+		# the fingers hang along the seam when there is nothing to hold.
+		var waist := sk.get_bone_global_pose(b.hips).origin
+		var side := 0.207 if _apprentice else 0.249
+		var target := waist + Vector3(-side - 0.005 * glance, 0.018 + 0.003 * breath, 0.097 + 0.014 * glance)
+		m.arm_toward(sk, b.armR, b.foreR, b.handR, target, Vector3(-0.33, -1.0, -0.86), relaxed)
+		_hand(sk, b.handR, Vector3(0.16, 0.11, 1.0), Vector3(0.047, -1.0, 0.15), relaxed)
+	if right:
+		var arm_swing := sk.get_bone_global_pose(b.handR).origin - sk.get_bone_global_pose(b.hips).origin
+		if carry > 0.001:
+			var hip := sk.get_bone_global_pose(b.hips).origin
+			# Short wand. Keep the elbow behind the seam and the hand
+			# outside the skirt. The forearm leads, then the wrist turns.
+			var width := 0.213 if _apprentice else 0.239
+			var turn_up := smoothstep(0.12, 0.96, lift)
+			var arc := 4.0 * lift * (1.0 - lift)
+			var at := hip + Vector3(-width - 0.016 * arc - 0.019 * lift,
+				0.097 + 0.123 * lift + 0.004 * breath, 0.199 + 0.046 * lift + 0.023 * arc)
+			m.arm_toward(sk, b.armR, b.foreR, b.handR, at, Vector3(-0.31, -1.0, -0.83), carry)
+			var axis := Vector3(-0.42 - 0.12 * arc + 0.135 * turn_up, -0.225 + 0.93 * turn_up + 0.022 * breath, 0.91 - 0.25 * turn_up)
+			_hand(sk, b.handR, axis, Vector3(0.06 + 0.21 * lift, -1.0 + 0.52 * lift, 0.18 + 0.69 * lift), carry)
+		if gait > 0.001:
+			# Read the swing from the unmodified clip, so the wrist still
+			# opposes the advancing leg. Move in front of the travelling bag
+			# at the high point. Swing back outside its edge at the low point.
+			var swing := smoothstep(-0.15, 0.31, arm_swing.z)
+			var jog := smoothstep(1.4, 5.2, speed)
+			var side := 0.274 if _apprentice else 0.32
+			var offset := Vector3(-side + 0.09 * swing, 0.026 + (0.051 + jog * 0.088) * swing, 0.017 + swing * 0.248)
+			var target := sk.get_bone_global_pose(b.hips).origin + offset
+			m.arm_toward(sk, b.armR, b.foreR, b.handR, target, Vector3(-0.4,-1.0,-0.82), gait * 0.69)
+			var reach := sk.get_bone_global_pose(b.handR).origin - sk.get_bone_global_pose(b.foreR).origin
+			var axis := Vector3(-0.44 + 0.22 * swing, -0.22 + 0.68 * swing + jog * 0.32, 0.94 - jog * 0.21)
+			_hand(sk, b.handR, axis, reach + Vector3(0.035,-0.07,0.08), gait)
+		if _air > 0.001:
+			_hand(sk, b.handR, Vector3(-0.49, 0.56, 0.79), Vector3(-0.05, -0.65, 0.88), _air * 0.84)
+		if focus.summon > 0.0:
+			_call_broom(m, sk)
+		elif _arc > 0.001 or channel > 0.001:
+			_present(m, sk)
+		_flow(m, sk)
+	elif _handoff > 0.0 and m.reach.R == null and ride.weight < 0.995 and _gesture < 0.05:
+		# Blend the last fraction of the flick back into the animated
+		# arm. A broom contact or a new gesture always takes precedence.
+		_flow(m, sk, smoothstep(0.0, 0.14, _handoff) * (1.0 - smoothstep(0.61, 0.995, ride.weight)))
+	else:
+		# Keep a clean starting sample for the next draw, including
+		# when an instant cast skips the whole anticipation.
+		_wrist = sk.get_bone_global_pose(b.handR)
+		_wrist.basis = _wrist.basis.orthonormalized()
+		_sample = _frame
+	var loose := minf(1.0, carry + relaxed)
+	if free and loose > 0.001:
+		var waist := sk.get_bone_global_pose(b.hips).origin
+		# The opposite cuff settles back as the right hand lifts. Its fingers
+		# remain loose and never come up to meet the handle.
+		var p := waist + Vector3(0.19 if _apprentice else 0.214, 0.022 + 0.004 * breath, 0.045 - 0.032 * lift)
+		m.arm_toward(sk, b.armL, b.foreL, b.handL, p, Vector3(0.28, -1.0, -0.84), loose)
+		var hand := sk.get_bone_global_pose(b.handL)
+		var x := Vector3(-0.055, -0.99, 0.2 - 0.067 * lift).normalized()
+		var z := Vector3(-0.15, 0.1, 1.0).slide(x).normalized()
+		hand.basis = hand.basis.orthonormalized().slerp(Basis(x, z.cross(x), z), loose)
+		sk.set_bone_global_pose(b.handL, hand)
+	if free and channel > 0.001:
+		var side := sk.get_bone_global_pose(b.hips).origin + Vector3(0.354, 0.166 + 0.018 * breath, 0.123)
+		m.arm_toward(sk, b.armL, b.foreL, b.handL, side, Vector3(0.36, -1.0, -0.69), channel * _gesture)
+	if free:
+		_free_hand(m, sk)
+	if free and _gesture > 0.001 and m.hat.x > 0.0 and b.head >= 0 and not _cast.is_empty():
+		# A raised empty hand can clear the rim while its forearm still
+		# cuts through. Keep the elbow-to-finger line below the tilted brim.
+		var head := sk.get_bone_global_pose(b.head)
+		var up := head.basis.y.normalized()
+		var wrist := sk.get_bone_global_pose(b.handL).origin
+		var height: float = (wrist - head.origin).dot(up) - m.hat.y
+		var excess := maxf(height + 0.15, 0.0)
+		if excess > 0.0:
+			m._two_bone(sk, b.armL, b.foreL, b.handL, wrist - up * excess * _gesture)
+	if m._near(sk):
+		if m.reach.R == null and grip < 1.0 and ride.weight < 0.001:
+			_relax(m, sk, _free * (1.0 - grip), true)
+		if right:
+			_grasp(m, sk)
+		if free:
+			_relax(m, sk, maxf(_free, maxf(0.86 * strike, channel)))
+
+
+## The off hand follows a gesture without jumping ahead on a quick
+## upper-layer cut. Solve before the sleeve, hat and hand separation.
+func _free_hand(m, sk: Skeleton3D) -> void:
+	var b: Dictionary = m._b
+	var blend := smoothstep(0.0, 0.14, _handoff)
+	if _palm_frame != _frame:
+		var target := sk.get_bone_global_pose(b.handL)
+		target.basis = target.basis.orthonormalized()
+		if _palm_frame == _frame - 1 and blend > 0.0 and _step < 0.12:
+			var k := 1.0 - exp(-29.0 * _step)
+			var turn_angle := _palm.basis.get_rotation_quaternion().angle_to(target.basis.get_rotation_quaternion())
+			var rot := minf(k, 12.0 * _step / maxf(turn_angle, 0.0001))
+			_palm.origin += ((target.origin - _palm.origin) * k).limit_length(3.65 * _step)
+			_palm.basis = _palm.basis.slerp(target.basis, rot)
+			if blend < 1.0:
+				_palm = target.interpolate_with(_palm, blend)
+		else:
+			_palm = target
+		_palm_frame = _frame
+	if blend > 0.0:
+		m._two_bone(sk, b.armL, b.foreL, b.handL, _palm.origin)
+		var hand := sk.get_bone_global_pose(b.handL)
+		hand.basis = _palm.basis
+		sk.set_bone_global_pose(b.handL, hand)
+
+
+## A small outward wrist flick, then turn the tip down along the
+## approaching broom. The left hand can settle on the shaft independently.
+func _call_broom(m, sk: Skeleton3D) -> void:
+	var b: Dictionary = m._b
+	var hip := sk.get_bone_global_pose(b.hips).origin
+	var u: float = focus.sweep
+	var arc := sin(PI * u)
+	var wrist := Vector3(-0.29 - 0.039 * arc, 0.21 - 0.096 * u + 0.013 * arc, 0.156 + 0.12 * u)
+	m.arm_toward(sk, b.armR, b.foreR, b.handR, hip + wrist, Vector3(-0.53, -1.0, -0.7), focus.summon)
+	var axis := Vector3(-0.53 + 0.35 * u, 0.72 - 1.07 * u, 0.63 + 0.3 * u)
+	_hand(sk, b.handR, axis, Vector3(0.08, -0.64, 0.85), focus.summon)
+
+
+## Draw back, extend and decelerate along a continuous arc in model space.
+## Preserve clip-specific shoulder motion and an off-axis flourish on the return.
+func _present(m, sk: Skeleton3D) -> void:
+	var b: Dictionary = m._b
+	var hip := sk.get_bone_global_pose(b.hips).origin
+	var open := 0.0 if _cast.is_empty() else float(_cast.arm)
+	var radius := 0.62 if _quick else 1.0
+	var draw := Vector3(-0.22 - open * 0.13, 0.16 + 0.14 * _high * radius, 0.22 - 0.083 * radius)
+	var point := Vector3(-0.109 + 0.062 * open, 0.255 + 0.055 * _high, 0.372)
+	var pos := draw.lerp(point, _push) + Vector3(-0.052, 0.014, 0.044) * sin(PI * _push)
+	var z := Vector3(-0.57 * radius, 0.77 + _high * 0.5, 0.43 - _high * 0.25)
+	z = z.lerp(Vector3(-0.065, 0.23 + 0.09 * _high, 1.0), _push)
+	var amt := maxf(_arc, channel * 0.83)
+	if channel > 0.001:
+		pos = pos.lerp(Vector3(-0.165, 0.221 + 0.011 * breath, 0.31), channel)
+		z = z.lerp(Vector3(-0.12, 0.84, 0.8), channel)
+	m.arm_toward(sk, b.armR, b.foreR, b.handR, hip + pos, Vector3(-0.58, -1.0, -0.34), amt)
+	_hand(sk, b.handR, z, Vector3(0.28, -0.29, 1.0), amt)
+
+
+## Filter a wrist target before cloth separation, never after. The solver
+## still enforces the two arm lengths and has the final say on clearance.
+func _flow(m, sk: Skeleton3D, weight := 1.0) -> void:
+	var b: Dictionary = m._b
+	if _sample != _frame:
+		var target := sk.get_bone_global_pose(b.handR)
+		target.basis = target.basis.orthonormalized()
+		if _sample == _frame - 1 and _step < 0.12:
+			var walking := maxf(stride,carry) * (1.0 - _gesture)
+			var k := 1.0 - exp(-lerpf(29.0 - 8.0 * walking, 52.0, _push) * _step)
+			var delta := _wrist.basis.get_rotation_quaternion().angle_to(target.basis.get_rotation_quaternion())
+			var w := minf(k, (13.0 - 7.0 * walking) * _step / maxf(delta, 0.0001))
+			_wrist.basis = _wrist.basis.slerp(target.basis, w)
+			_wrist.origin += ((target.origin - _wrist.origin) * k).limit_length((4.0 - 1.86 * walking) * _step)
+		else:
+			_wrist = target
+		_sample = _frame
+	var original := sk.get_bone_global_pose(b.handR)
+	m._two_bone(sk, b.armR, b.foreR, b.handR, original.origin.lerp(_wrist.origin, weight))
+	var pose := sk.get_bone_global_pose(b.handR)
+	pose.basis = _wrist.basis if weight >= 1.0 else original.basis.orthonormalized().slerp(_wrist.basis, weight)
+	sk.set_bone_global_pose(b.handR, pose)
+
+
+## The shaft follows local +Z, the knuckles point along -X. Solving both
+## directions prevents a roll about the wand as the forearm changes pitch.
+func _hand(sk: Skeleton3D, bone: int, axis: Vector3, knuckles: Vector3, amount: float) -> void:
+	var pose := sk.get_bone_global_pose(bone)
+	var z := axis.normalized()
+	var x := -knuckles.slide(z)
+	if x.length_squared() < 0.00001:
+		return
+	x = x.normalized()
+	pose.basis = pose.basis.orthonormalized().slerp(Basis(x, z.cross(x), z), amount)
+	sk.set_bone_global_pose(bone, pose)
+
+
+## Fitted to the four supplied right hands. The shaft passes between palm
+## and middle phalanges. Index and thumb oppose, the little finger sits lower.
+const CLOSURE := [Vector3(50, 82, 42), Vector3(59, 84, 47), Vector3(56, 84, 49), Vector3(49, 85, 51)]
+const RELAXED := [Vector3(13, 18, 8), Vector3(18, 22, 12), Vector3(22, 28, 14), Vector3(29, 31, 17)]
+
+
+func _fit(m, sk: Skeleton3D) -> void:
+	_fingers.resize(15)
+	_open.resize(15)
+	for i in 15:
+		_fingers[i] = Quaternion.IDENTITY
+		_open[i] = Quaternion.IDENTITY
+	for f in 4:
+		for j in 3:
+			var i := 3 + f * 3 + j
+			_fingers[i] = Quaternion(Vector3.BACK, deg_to_rad(CLOSURE[f][j]))
+			var fan := (float(f) - 1.2) * 0.042 if j == 0 else 0.0
+			_open[i] = Quaternion.from_euler(Vector3(0.0, fan, -deg_to_rad(RELAXED[f][j])))
+	# The thumb starts on the inside of the wrist. Fit its three links
+	# in the rest hand frame, then store local rotations for reuse.
+	var parent := Basis.IDENTITY
+	for j in 3:
+		var bone: int = m._hbR[4 + j]
+		var next: int = m._hbR[5 + j] if j < 2 else bone
+		var prev: int = bone if j < 2 else m._hbR[5]
+		if mini(bone, mini(next, prev)) < 0:
+			break
+		var ray := sk.get_bone_global_rest(next).origin - sk.get_bone_global_rest(prev).origin
+		var aim: Vector3 = [Vector3(-35, -20, 19), Vector3(-14, -10, -20), Vector3(-12, 3, -13)][j]
+		_fingers[j] = m._from_to(ray, parent.inverse() * aim)
+		parent *= Basis(_fingers[j])
+		_open[j] = Quaternion.from_euler(Vector3(0.10, 0.11, -0.18))
+
+
+func _grasp(m, sk: Skeleton3D) -> void:
+	if _fingers.is_empty():
+		_fit(m, sk)
+	for i in 15:
+		var bone: int = m._hbR[i + 4]
+		if bone < 0:
+			continue
+		var q := _fingers[i]
+		if i == 5:
+			q *= Quaternion(Vector3.BACK, -0.12 * focus.lift * carry + 0.067 * strike)
+		sk.set_bone_pose_rotation(bone, sk.get_bone_pose_rotation(bone).slerp(q, grip))
+
+
+func _relax(m, sk: Skeleton3D, k: float, right := false) -> void:
+	if k < 0.001:
+		return
+	if _open.is_empty():
+		_fit(m, sk)
+	for i in 15:
+		var bone: int = m._hbR[i + 4] if right else m._hbL[i + 4]
+		if bone < 0:
+			continue
+		var q := _open[i]
+		if right:
+			q = Quaternion(q.x, -q.y, -q.z, q.w)
+		if i >= 3:
+			q = Quaternion.IDENTITY.slerp(q, 1.0 - 0.58 * strike + 0.08 * breath)
+		sk.set_bone_pose_rotation(bone, sk.get_bone_pose_rotation(bone).slerp(q, k))

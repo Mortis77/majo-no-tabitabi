@@ -1,0 +1,2387 @@
+extends Node
+## systems/world — the island of the web edition, baked out of the running web build by tools/bake/bake.mjs into
+## assets/world/ and streamed around the camera. Nothing here ports the web's procedural builders. See
+## docs/systems/world.md for the file layout, the numbers carried over and what is still missing.
+##
+##   height_at(x, z) -> float        ground height (the web's heightAt on its 2 m grid; the flooded state is applied)
+##   ground_normal(x, z) -> Vector3
+##   anchor(name) -> Vector3         JOURNEY_ANCHORS + world anchors (y = the topmost surface); Vector3.INF if unknown
+##   water_level_at(x, z) -> float   sea level where the ground is below it, a rock pool's level inside it, else -INF
+##   grass_clear_zones() -> Array    room floors and pool water the look's grass leaves bare (Look.grass_clear)
+##   set_flooded(on)                 episode-two state (flag majo_trial_lake): the flooded trial lake east of home
+##   settle(pos)                     load everything a position needs, now (teleports, captures); its colliders stay
+##                                   PIN_MS after, so the teleport that follows finds them wherever the camera is
+##   ground_ready(x, z, terrain_only = false) -> bool   the physics ground there is in (terrain heightfield +
+##                                   chunk colliders, or the heightfield alone): the player's loading guard waits on it
+##   chunk_key(x, z) / is_loaded(kind, key) / stats()
+##   deform_offset_at / base_height_at / deform_read / base_read / deform_write / deform_batch / deform_clear /
+##   deform_flush                    the hook magic digs craters through (systems/elements/destruction.gd)
+##   carve_guard(x, z) / protection_at(x, z) / guard_near(x, z, R)   story places magic must not reshape
+##   set_fade(source, k, how) / fade_of(source)   dull / droop a baked instanced proto by k (episode three's flower sea)
+##   set_source_look(source, mesh, m, shadow)    the default mesh + material of a baked instanced proto (the look's
+##                                   flower-sea heads); set_source_material(source, m) overrides the material on top
+## Debug camera: `-- --fly` (WASD, Q/E down/up, hold the right mouse button to look, Shift ×6) and/or
+## `-- --cam=px,py,pz,tx,ty,tz [--fov=50]`. `-- --flooded` starts in the flooded state.
+
+const DIR := "res://assets/world/"
+const HALF := 2560.0          # the baked square is [-HALF, HALF]² (web ATLAS_HALF)
+const STEP := 2.0             # height grid spacing (m)
+const CHUNK := 256.0          # streaming chunk / terrain tile size (m)
+const NC := 20                # chunks per side
+const TILE_Q := 128           # grid steps per tile at terrain LOD 0
+const LODS := 5               # terrain LOD k: one vertex every 2^k grid steps
+const SEA := 0.0
+const ROOM_MIN := 4.0         # a group of room shells at least this many m across is a room (grass_clear_zones)
+## Where the web's grass stays off, beyond rooms and pools (grass_clear_zones; places from anchors.json poi):
+## web terrain/shader.js SETTLE: poi id, kind + plaza radius fraction (1 raked gravel, 2 stone plaza, 3 dirt yard,
+## 4 dirt + leaves, 5 stone palace, 6 snowy stone)
+const GRASS_SETTLE := [["hometown", 1.62], ["bellcrown", 2.34], ["gate", 3.2], ["inn", 4.26], ["bellkeep", 5.78],
+	["roof", 6.7], ["practice", 3.1], ["trial", 2.18]]
+## web bellcrown.js BELL (CITY + (3, -89), half 234 x 157): the city keeps no grass, smoothstep(-0.2, 1.2) at its edge
+const GRASS_CITY_BOX := [-2157.0, -609.0, 234.0, 157.0]
+const GRASS_CROWN_R := 40.0   # web journey-map.js CROWN.r: no grass inside the crown country's ring wall (±1.5 m)
+
+## Streaming radii in metres by quality tier; a `world` dictionary in the data/quality.json tier row overrides keys.
+const TIERS := {
+	"high": {"static": 1500.0, "parts": 900.0, "tree": 900.0, "rock": 500.0, "plant": 300.0, "inst": 600.0,
+		"collider": 192.0, "lod": [384.0, 768.0, 1536.0, 3072.0], "per_frame": 3},
+	"med": {"static": 1150.0, "parts": 700.0, "tree": 650.0, "rock": 400.0, "plant": 260.0, "inst": 450.0,
+		"collider": 176.0, "lod": [288.0, 576.0, 1152.0, 2304.0], "per_frame": 2},
+	"low": {"static": 850.0, "parts": 500.0, "tree": 450.0, "rock": 300.0, "plant": 220.0, "inst": 320.0,
+		"collider": 160.0, "lod": [224.0, 448.0, 896.0, 1792.0], "per_frame": 2},
+}
+
+## Optional: a Callable(row: Dictionary) -> Material that the look system sets to give the baked surfaces its toon
+## materials (row = one entry of materials.json). Without it, StandardMaterial3D placeholders are built.
+var material_factory: Callable:
+	set(v):
+		material_factory = v
+		if ready_ok:
+			_refresh_materials()
+var flooded := false
+var ready_ok := false
+var root: Node3D
+var camera: Camera3D            ## the debug camera, when this system made one
+var water_node: MeshInstance3D  ## placeholder sea plane (systems/water replaces it)
+var fallback_light: Node3D      ## basic sun + environment, only when no sky system exists
+var R: Dictionary = {}          ## the active radii
+
+var _meta: Dictionary = {}
+var _h := PackedFloat32Array()
+var _n := 0
+var _patch := PackedFloat32Array()
+var _pi0 := 0
+var _pj0 := 0
+var _pnx := 0
+var _pnz := 0
+var _fl_range := Rect2i()        # chunk index range of the flooded overrides
+var _chunks: Dictionary = {}     # key -> row (chunks.json)
+var _fl_chunks: Dictionary = {}
+var _inst: Dictionary = {}       # key -> row (instances.json)
+var _fl_inst: Dictionary = {}
+var _cols: Dictionary = {}       # key -> row (colliders.json)
+var _col_key: Dictionary = {}    # Vector2i(i, j) -> key of a collider chunk (ground_ready: no String per call)
+var _fl_cols: Dictionary = {}
+var _parts: Dictionary = {}      # key -> [rows] (parts.json)
+var _fl_parts: Dictionary = {}
+var _protos: Dictionary = {}     # id -> row (protos.json)
+# No material rows in the GLB for these two secondary pigments.
+const MOSS_TINT := -2
+const FUNGUS_TINT := -3
+var _proto_mesh: Dictionary = {} # id -> [[Mesh, material id], ...]
+var _mat_rows: Array = []
+var _tex_rows: Array = []
+var _mats: Dictionary = {}       # material id -> Material
+var _texs: Dictionary = {}       # texture id -> Texture2D
+var _anchors: Dictionary = {}
+var _water: Dictionary = {}
+var _pools: Array = []
+var _terrain_mat: ShaderMaterial
+var _data_tex: ImageTexture          # the web terrain data texture (r height, g path m, b river m, a wall shade)
+var districts = preload("res://systems/world/districts.gd").new()
+var _mp: RefCounted = null           # round 20's height patch (systems/world/map_patch.gd), null without data/map
+var landforms: RefCounted = null     ## round 20's landforms (systems/world/landforms.gd): towers, falls, mist, trees
+var _hearth = preload("res://systems/world/hearths.gd").new()   # the rooms' shared hearth fire light (web)
+var _lamps = preload("res://systems/world/lamps.gd").new()   # the lanterns' pools of light by night (web light r3)
+var _grass: Node3D                   # the look's grass rings, when the look system exists
+var _grass_at := Vector3(INF, INF, INF)
+var _floors: Array = []              # room floors and the web's fixed clearings for the grass (grass_clear_zones)
+var _ground_noise: ImageTexture      # the bake's terrain noise (the grass's plaza rims and yard islands read it)
+var _look_cls: Script                # systems/look's script (class Look) when present: static hooks
+
+# live state
+var _static: Dictionary = {}     # key -> Node3D | "loading"
+var details := preload("res://systems/world/place_detail.gd").new()
+var trim := preload("res://systems/world/window_trim.gd").new()
+var skyline := preload("res://systems/world/skyline.gd").new()
+var country := preload("res://systems/world/countryside.gd").new()
+var meadow := preload("res://systems/world/meadow_motion.gd").new()
+var botany := preload("res://systems/world/botany.gd").new()
+var understory := preload("res://systems/world/understory.gd").new()
+var canopy := preload("res://systems/world/canopy.gd").new()
+var _instances: Dictionary = {}  # key -> Node3D
+var _part_nodes: Dictionary = {} # key -> Node3D | "loading"
+var _bodies: Dictionary = {}     # key -> RID (static collider body of a chunk)
+var _tiles: Dictionary = {}      # Vector2i -> {lod, node, task, body}
+var _pending: Dictionary = {}    # resource path -> [kind, key, version]
+## Headless runs (tests) use the dummy renderer, whose mesh storage is not thread-safe: a chunk GLB loading on a loader
+## thread while the main thread builds terrain meshes corrupts it ("mesh_add_surface: Parameter m is null" at setup,
+## then a segfault at exit). There the chunks load on the main thread; the game keeps its threaded streaming.
+var _sync_loads := DisplayServer.get_name() == "headless"
+var _queue_inst: Array = []
+var _queue_col: Array = []
+var _done_tiles: Array = []     # built on worker threads (under _mutex)
+var _ready_tiles: Array = []    # waiting for their upload on the main thread
+var _done_cols: Array = []      # parsed collider chunks (under _mutex): [key, version, data]
+var _col_tasks: Dictionary = {} # key -> WorkerThreadPool task id
+var _queue_tbody: Array = []    # terrain tiles waiting for their heightfield body
+var _mutex := Mutex.new()
+var _version := 0
+var _scan_at := Vector3(INF, INF, INF)
+var _scan_frames := 0
+## Colliders (terrain heightfields, chunk bodies) stream around the camera and also around her feet (a cinematic camera
+## far off must not take the ground from under her) and a settle() pin for PIN_MS (the teleport after it).
+const PIN_MS := 5000
+var _her := Vector3(INF, INF, INF)   # the player's feet at the last scan
+var _pin := Vector3(INF, INF, INF)
+var _pin_until := 0                  # Time.get_ticks_msec() the pin lasts to; 0 = none
+var _space: RID
+var _fly := false
+var _look := false
+var _yaw := 0.0
+var _pitch := 0.0
+var _bench := 0.0               # `-- --world-bench=seconds`: fly home → city gate and print frame / streaming times
+var _bench_t := 0.0
+var _bench_n := 0
+var _bench_dt := PackedFloat32Array()
+var _bench_work := PackedFloat32Array()
+var _cost := {"scan": 0.0, "tiles": 0.0, "static": 0.0, "parts": 0.0, "instances": 0.0, "colliders": 0.0, "tile_bodies": 0.0} # max ms per step
+# deform hook (craters and heaps dug by magic; systems/elements/destruction.gd keeps the stamps and does the maths)
+var _dg := PackedFloat32Array()  # height offsets on the cells of _h, empty until the first crater
+var _dg_tiles: Dictionary = {}   # Vector2i -> true: tiles whose heights carry deform
+var _dg_batch := 0               # > 0 while deform_batch(true) is open: refresh and event wait for the close
+var _dg_rect := Rect2i()         # cells written while batching
+var _guard: Array = []           # [x, z, r]: discs magic never reshapes (web ground.js STORY_GUARD)
+var _story := PackedVector2Array() # the web JOURNEY_ANCHORS (protectionAt)
+var _fix: Dictionary = {}        # chunk key -> [fix rows] (data/world_fixes.json "instances": drop / move one instance)
+var _fix_zones: Array = []       # data/world_fixes.json "grass_clear": paved ground the bake's clearings miss
+var _fit: Dictionary = {}        # proto -> "x" | "z": long props pitched to the ground along that axis (world_fixes "fit")
+var _flora_tag := -1             # colliders.json tag index of the trees' trunk cylinders
+var _anchor_fix: Dictionary = {}  # anchor name -> {x, y, z}: world_fixes "anchors", web places moved clear of a wall / tree
+var _fades: Dictionary = {}      # protos.json source -> [k, how] (set_fade: applied to loaded and later chunks)
+var _src_mats: Dictionary = {}   # protos.json source -> Material (set_source_material: loaded and later chunks)
+var _src_looks: Dictionary = {}  # protos.json source -> [Mesh, Material, cast shadow] (set_source_look: their own look)
+var _stats := {"tile_builds": 0, "chunk_loads": 0, "inst_loads": 0, "col_loads": 0, "load_ms_max": 0.0}
+# sun-shadow casters of the instance blocks (render/cast_gate.gdshaderinc; web world/flora.js shadowD / impShadowD)
+const CAST_CHUNK := 32.0          # the web's flora chunk (cast_gate MV_CAST_CHUNK)
+const CAST_PAD := 6.0             # its crown pad (cast_gate MV_CAST_PAD)
+var _cast_boxes: Dictionary = {}  # instance chunk key -> AABB holding every instance's padded flora chunk
+var _cast_kinds: Dictionary = {}  # proto -> _cast_kind
+var _cast_at := Vector3.INF       # camera position and forward at the last block pass
+var _cast_fwd := Vector3.ZERO
+## false = every block casts in full, plants too (the casting before round 11; A/B runs: tools/perf part "castgate")
+var cast_gate := true:
+	set(v):
+		cast_gate = v
+		_cast_at = Vector3.INF
+		for key in _instances:
+			var h = _instances[key]
+			if h is Node3D:
+				h.set_meta("cast", true)
+				for m in h.get_children():
+					if m is MultiMeshInstance3D:
+						_cast_block(m)
+
+
+# =================================================================================================================
+# setup
+# =================================================================================================================
+
+func setup() -> void:
+	var q: Dictionary = G.quality
+	R = (TIERS.get(str(q.get("name", "high")), TIERS["high"]) as Dictionary).duplicate(true)
+	var over = q.get("world")
+	if over is Dictionary:
+		for k in over:
+			R[k] = over[k]
+	# flora sun-shadow reach (data/quality.json flora_shadows: rocks / near models, trees with the web's impostor shadows)
+	var fs = q.get("flora_shadows", [52.0, 170.0])
+	R["cast_rock"] = float(fs[0]) if fs is Array else -1.0
+	R["cast_tree"] = float(fs[1]) if fs is Array else -1.0
+	_meta = _json("world.json", {})
+	if _meta.is_empty():
+		push_warning("[world] no bake in %s (run: node tools/bake/bake.mjs)" % DIR)
+		return
+	root = Node3D.new()
+	root.name = "World"
+	G.world_root.add_child(root)
+	_space = root.get_world_3d().space
+	_hearth.setup(root, details.material())
+	understory.setup(str(q.get("name", "high")))
+	_load_terrain()
+	_load_tables()
+	country.setup(self)
+	if q.get("name") != "low":
+		preload("res://systems/world/sea_stacks.gd").coast(root, details.material())
+	skyline.setup(float(R.tree), str(q.get("name", "high")))
+	_hook_look()
+	meadow.setup(_grass, understory._material)
+	botany.setup(root, _look_cls, str(q.get("name", "high")), meadow, _proto)
+	if _mp:
+		landforms = preload("res://systems/world/landforms.gd").new()
+		landforms.setup(self, _mp)
+	if not G.has_sys("water"):
+		_make_water()
+	if not G.has_sys("sky"):
+		_make_fallback_light()
+	RenderingServer.frame_pre_draw.connect(_cast_pre_draw)
+	_fly = G.params.has("fly")
+	if G.params.has("flooded"):
+		flooded = true
+	if G.params.has("world-bench"):
+		_bench = float(G.params["world-bench"])
+		_bench_dt.resize(int(_bench * 240.0) + 16)
+		_bench_work.resize(_bench_dt.size())
+	if _fly or G.params.has("cam") or _bench > 0.0:
+		_make_camera()
+	for pid in _protos: # instance prototypes are small (81, ~25 MB in all): load them once, up front
+		_proto(pid)
+	ready_ok = true
+	var c := _camera()
+	var at: Vector3 = c.global_position if c else anchor("home")
+	if at == Vector3.INF:
+		at = Vector3.ZERO
+	settle(at)
+	print("[world] ready: %d static chunks, %d instance chunks, %d collider chunks, %d protos, %d materials; flooded %s" % [
+		_chunks.size(), _inst.size(), _cols.size(), _protos.size(), _mat_rows.size(), flooded])
+
+
+func _json(rel: String, fallback):
+	var p := DIR + rel
+	if not FileAccess.file_exists(p):
+		return fallback
+	var v = JSON.parse_string(FileAccess.get_file_as_string(p))
+	return fallback if v == null else v
+
+
+func _load_terrain() -> void:
+	var t: Dictionary = _meta.get("terrain", {})
+	_n = int(t.get("n", 0))
+	_h = FileAccess.get_file_as_bytes(DIR + str(t.get("file", "terrain/height_f32.bin"))).to_float32_array()
+	if _h.size() != _n * _n:
+		push_error("[world] terrain heights: %d samples, want %d" % [_h.size(), _n * _n])
+		_n = 0
+	var fl: Dictionary = _json("flooded/flooded.json", {})
+	var hp: Dictionary = fl.get("heightPatch", {})
+	if not hp.is_empty():
+		_patch = FileAccess.get_file_as_bytes(DIR + str(hp.file)).to_float32_array()
+		_pi0 = int(hp.i0)
+		_pj0 = int(hp.j0)
+		_pnx = int(hp.nx)
+		_pnz = int(hp.nz)
+		var cr: Array = fl.get("chunkRange", [0, 0, -1, -1])
+		_fl_range = Rect2i(int(cr[0]), int(cr[1]), int(cr[2]) - int(cr[0]) + 1, int(cr[3]) - int(cr[1]) + 1)
+		for row in fl.get("chunks", []):
+			_fl_chunks[row.key] = row
+		for row in fl.get("instances", []):
+			_fl_inst[row.key] = row
+		for row in fl.get("colliders", []):
+			_fl_cols[row.key] = row
+		for row in fl.get("parts", []):
+			if not _fl_parts.has(row.key):
+				_fl_parts[row.key] = []
+			_fl_parts[row.key].append(row)
+	# round 20's landforms (docs/systems/map-design.md): the height patch goes on before anything reads the heights
+	if _n > 0 and not G.params.has("no-map"):
+		var mp = preload("res://systems/world/map_patch.gd").new()
+		if mp.load_data():
+			_mp = mp
+			_mp.apply_heights(_h, _n, [_patch, _pi0, _pj0, _pnx, _pnz])
+			districts.grade(_mp, _h, _n)
+			districts.setup(self)
+	_terrain_mat = ShaderMaterial.new()
+	_terrain_mat.shader = load("res://systems/world/terrain_basic.gdshader")
+	_terrain_mat.set_shader_parameter("half_extent", HALF)
+	var d: Dictionary = t.get("data", {})
+	if not d.is_empty() and FileAccess.file_exists(DIR + str(d.file)):
+		var dn := int(d.n)
+		var db := FileAccess.get_file_as_bytes(DIR + str(d.file))
+		if _mp:
+			_mp.apply_data(db, dn, _h, _n)
+			districts.pave(db, dn)
+		var img := Image.create_from_data(dn, dn, false, Image.FORMAT_RGBAH, db)
+		understory.index_map(img, false)
+		_data_tex = ImageTexture.create_from_image(img)
+		_terrain_mat.set_shader_parameter("data_tex", _data_tex)
+	var nz: Dictionary = t.get("noise", {})
+	if not nz.is_empty() and FileAccess.file_exists(DIR + str(nz.file)):
+		var img := Image.create_from_data(int(nz.n), int(nz.n), false, Image.FORMAT_RGBA8, FileAccess.get_file_as_bytes(DIR + str(nz.file)))
+		img.generate_mipmaps()
+		_ground_noise = ImageTexture.create_from_image(img)
+		_terrain_mat.set_shader_parameter("noise_tex", _ground_noise)
+	var wd: Dictionary = t.get("woodland", {})
+	if not wd.is_empty() and FileAccess.file_exists(DIR + str(wd.file)):
+		var img := Image.create_from_data(int(wd.n), int(wd.n), false, Image.FORMAT_R8, FileAccess.get_file_as_bytes(DIR + str(wd.file)))
+		understory.index_map(img, true)
+		_terrain_mat.set_shader_parameter("wood_tex", ImageTexture.create_from_image(img))
+		_terrain_mat.set_shader_parameter("has_wood", true)
+	var mt: Dictionary = _json("anchors.json", {}).get("mountain", {})
+	if not mt.is_empty():
+		_terrain_mat.set_shader_parameter("mountain", Vector4(float(mt.x), float(mt.z), float(mt.rx), float(mt.rz)))
+
+
+func _load_tables() -> void:
+	for row in _json("chunks.json", {}).get("chunks", []):
+		_chunks[row.key] = row
+	for row in _json("instances.json", {}).get("chunks", []):
+		_inst[row.key] = row
+	var ci: Dictionary = _json("colliders.json", {})
+	for row in ci.get("chunks", []):
+		_cols[row.key] = row
+		_col_key[Vector2i(int(row.i), int(row.j))] = str(row.key)
+	_flora_tag = (ci.get("tags", []) as Array).find("flora")
+	_load_fixes()
+	for row in _json("parts.json", {}).get("parts", []):
+		if not _parts.has(row.key):
+			_parts[row.key] = []
+		_parts[row.key].append(row)
+	for row in _json("protos.json", {}).get("protos", []):
+		_protos[row.id] = row
+	var m: Dictionary = _json("materials.json", {})
+	_mat_rows = m.get("materials", [])
+	_tex_rows = m.get("textures", [])
+	var an: Dictionary = _json("anchors.json", {})
+	_anchors = an.get("anchors", {})
+	for k in _anchor_fix:
+		var a: Dictionary = (_anchors.get(k, {}) as Dictionary).duplicate()
+		a.merge(_anchor_fix[k], true)
+		_anchors[k] = a
+	_build_guard(an)
+	_water = _json("water.json", {})
+	_pools = _water.get("pools", [])
+
+
+# =================================================================================================================
+# public API
+# =================================================================================================================
+
+## Ground height at (x, z): bilinear on the baked 2 m grid (the web's heightAt; 95% of points within 2.4 cm).
+func height_at(x: float, z: float) -> float:
+	if _n == 0:
+		return 0.0
+	var u := clampf((x + HALF) / STEP, 0.0, _n - 1.001)
+	var v := clampf((z + HALF) / STEP, 0.0, _n - 1.001)
+	var i := int(u)
+	var j := int(v)
+	var fu := u - i
+	var fv := v - j
+	return lerpf(lerpf(_hs(i, j), _hs(i + 1, j), fu), lerpf(_hs(i, j + 1), _hs(i + 1, j + 1), fu), fv)
+
+
+func ground_normal(x: float, z: float) -> Vector3:
+	var e := 1.0
+	return Vector3(height_at(x - e, z) - height_at(x + e, z), 2.0 * e, height_at(x, z - e) - height_at(x, z + e)).normalized()
+
+
+## A named place of the web map (JOURNEY_ANCHORS and the world's anchors), on its topmost surface.
+func anchor(anchor_name: String) -> Vector3:
+	var a = _anchors.get(anchor_name)
+	if a == null:
+		return Vector3.INF
+	return Vector3(float(a.x), float(a.y), float(a.z))
+
+
+func anchor_names() -> Array:
+	return _anchors.keys()
+
+
+func water_level_at(x: float, z: float) -> float:
+	var h := height_at(x, z)
+	if h < SEA:
+		return SEA
+	for p in _pools:
+		if Vector2(x - float(p.x), z - float(p.z)).length() < float(p.r) and h < float(p.level) + 0.5:
+			return float(p.level)
+	return -INF
+
+
+## Where the look's grass stays off or short (Look.grass_clear, zone format there):
+##   floor: every room's shells (parts.json walls and roof, one transform per room) give its box, rounded out to
+##       whole metres; for her home and Fran's house that is the web's own pair of 9 m boxes (grass.js homeEdge /
+##       cabinEdge)
+##   pool: the water system's bodies (the bake's rock pools, crater ponds), else water.json's pools; y = water level
+##   settle: the web's settlements (GRASS_SETTLE): bare plazas, yards, wider paths, trimmed rims
+##   city: the city's box · crown: the crown country's ring · flowersea: low turf (0.42) under the flower sea
+##   farm: the plots round the hometown (web trFarm: hometown r + 6 to 170 m)
+func grass_clear_zones() -> Array:
+	if _floors.is_empty():
+		_floors = _room_floors() + _web_clearings() + _fix_zones
+	var out: Array = _floors.duplicate()
+	var water = G.sys("water")
+	if water and "bodies" in water:
+		for b: Dictionary in water.bodies:
+			var w := float(b.w) * 0.5
+			if bool(b.get("round", false)):
+				out.append({"kind": "pool", "x": float(b.x), "z": float(b.z), "r": w, "y": float(b.y)})
+			else:
+				out.append({"kind": "pool", "x": float(b.x), "z": float(b.z), "hx": w, "hz": float(b.d) * 0.5, "y": float(b.y)})
+	else:
+		for p in _pools:
+			out.append({"kind": "pool", "x": float(p.x), "z": float(p.z), "r": float(p.r), "y": float(p.level)})
+	return out
+
+
+## Room shells grouped by their transform; a group counts as a room when its box is at least ROOM_MIN m across.
+func _room_floors() -> Array:
+	var boxes := {}
+	for src: Dictionary in [_parts, _fl_parts]:
+		for key in src:
+			for row: Dictionary in src[key]:
+				if str(row.get("cat", "")) != "shell" or not (row.get("box") is Array) or not (row.get("transform") is Array):
+					continue
+				var t: Array = row.transform
+				var id := "%.2f,%.2f" % [float(t[9]), float(t[11])]
+				var b := Rect2(Vector2(float(row.box[0][0]), float(row.box[0][2])), Vector2.ZERO)
+				b = b.expand(Vector2(float(row.box[1][0]), float(row.box[1][2])))
+				boxes[id] = boxes[id].merge(b) if boxes.has(id) else b
+	var out: Array = []
+	for id in boxes:
+		var b: Rect2 = boxes[id]
+		if b.size.x < ROOM_MIN or b.size.y < ROOM_MIN:
+			continue   # a lone shell piece (a post, a door frame), not a room
+		var c := b.get_center()
+		out.append({"kind": "floor", "x": c.x, "z": c.y, "hx": ceilf(b.size.x * 0.5), "hz": ceilf(b.size.y * 0.5)})
+	return out
+
+
+## The web's fixed clearings (grass.js gGround) at the bake's places.
+func _web_clearings() -> Array:
+	var poi: Dictionary = _json("anchors.json", {}).get("poi", {})
+	var out: Array = []
+	for s: Array in GRASS_SETTLE:
+		var p = poi.get(s[0])
+		if p is Dictionary:
+			out.append({"kind": "settle", "x": float(p.x), "z": float(p.z), "r": float(p.r), "w": float(s[1])})
+	out.append({"kind": "city", "x": GRASS_CITY_BOX[0], "z": GRASS_CITY_BOX[1], "hx": GRASS_CITY_BOX[2],
+		"hz": GRASS_CITY_BOX[3], "band": [-0.2, 1.2]})
+	var c = poi.get("crown")
+	if c is Dictionary:
+		out.append({"kind": "crown", "x": float(c.x), "z": float(c.z), "r": GRASS_CROWN_R, "band": [-1.5, 1.5]})
+	var f = poi.get("flowersea")
+	if f is Dictionary:
+		out.append({"kind": "flowersea", "x": float(f.x), "z": float(f.z), "r": float(f.r), "band": [-12.0, 6.0], "inside": 0.42})
+	var h = poi.get("hometown")
+	if h is Dictionary:
+		out.append({"kind": "farm", "x": float(h.x), "z": float(h.z), "r0": float(h.r) + 6.0, "r1": 170.0})
+	return out
+
+
+## data/world_fixes.json: the client's small corrections to the baked world, found by tools/audit/clip_audit.gd (docs/
+## systems/world.md "Clipping fixes"). instances: {key: [{proto, at: [x, z], drop: true | offset: [dx, dy, dz], why}]}
+## (matched within 0.15 m, so a bake that moves nothing keeps them; a dropped tree takes its trunk collider along);
+## grass_clear: [{x, z, hx, hz | r, why}] paved ground where the grass stays off (grass_clear_zones kind "paved").
+func _load_fixes() -> void:
+	var f = G.data("world_fixes", {})
+	if not (f is Dictionary):
+		return
+	var inst = f.get("instances", {})
+	if inst is Dictionary:
+		for k in inst:
+			if inst[k] is Array:
+				_fix[str(k)] = inst[k]
+	var fit = f.get("fit", {})
+	if fit is Dictionary:
+		for k in fit:
+			if str(k) != "note":
+				_fit[str(k)] = str(fit[k])
+	var anc = f.get("anchors", {})
+	if anc is Dictionary:
+		for k in anc:
+			if anc[k] is Dictionary:
+				var a: Dictionary = (anc[k] as Dictionary).duplicate()
+				a.erase("why")
+				_anchor_fix[str(k)] = a
+	for z in f.get("grass_clear", []):
+		if z is Dictionary and z.has("x") and z.has("z"):
+			var zn: Dictionary = z.duplicate()
+			zn.erase("why")
+			zn["kind"] = "paved"
+			_fix_zones.append(zn)
+
+
+## The fixes for one prototype's instance block of one chunk (20 floats each, rows of the 3x4 transform; origin at
+## 3 / 7 / 11): drops and moves, then long props pitched to the ground. tools/audit/clip_audit.gd reads instances
+## through this too, so the audit sees what the game draws.
+func fix_block(key: String, proto: String, buf: PackedFloat32Array, stride: int) -> PackedFloat32Array:
+	var out := buf
+	if _mp and _mp.touches(key):   # round 20's height patch: set down on the new ground, or dropped
+		out = _mp.ground_block(out, stride, self, proto.begins_with("flora_"))
+	if _fit.has(proto):
+		out = _fit_block(proto, out, stride)
+	for f: Dictionary in _fix.get(key, []):
+		if str(f.get("proto", "")) != proto or not (f.get("at") is Array):
+			continue
+		var at: Array = f.at
+		for i in out.size() / stride:
+			var o := i * stride
+			if absf(out[o + 3] - float(at[0])) > 0.15 or absf(out[o + 11] - float(at[1])) > 0.15:
+				continue
+			if f.get("offset") is Array:
+				out[o + 3] += float(f.offset[0])
+				out[o + 7] += float(f.offset[1])
+				out[o + 11] += float(f.offset[2])
+			else:
+				var cut := out.slice(0, o)
+				cut.append_array(out.slice(o + stride))
+				out = cut
+			break
+	return out
+
+
+func on_slope(at: Transform3D, ai: int, half: float) -> Transform3D:
+	var b := at.basis
+	var org := at.origin
+	var a: Vector3 = b.x if ai == 0 else b.z
+	var flat := Vector2(a.x, a.z)
+	if flat.length() < 1e-4:
+		return at
+	var dir := Vector3(a.x, 0.0, a.z).normalized()
+	var l := half * a.length()
+	var h0 := height_at(org.x - dir.x * l, org.z - dir.z * l)
+	var h1 := height_at(org.x + dir.x * l, org.z + dir.z * l)
+	var hc := height_at(org.x, org.z)
+	var pitch := clampf(atan2(h1 - h0, 2.0 * l), -0.6, 0.6)
+	b = Basis(dir.cross(Vector3.UP).normalized(), pitch - atan2(a.y, flat.length())) * b
+	org.y = maxf((h0 + h1) * 0.5, hc - 0.12) + (org.y - hc)
+	return Transform3D(b, org)
+
+
+## "fit": the web lays logs level wherever they fall, so on a hillside one end hangs in the air and the other runs into
+## the slope. Each is pitched along its long axis to the ground under its two ends (at most 0.6 rad) and set down on
+## them, keeping the bake's set-down under the middle.
+func _fit_block(proto: String, buf: PackedFloat32Array, stride: int) -> PackedFloat32Array:
+	var box = _protos.get(proto, {}).get("box", {})
+	if not (box is Dictionary) or not box.has("min"):
+		return buf
+	var ai := 0 if _fit[proto] == "x" else 2
+	var half := maxf(absf(float(box.min[ai])), absf(float(box.max[ai]))) * 0.8
+	for i in buf.size() / stride:
+		var o := i * stride
+		var b := Basis(Vector3(buf[o], buf[o + 4], buf[o + 8]), Vector3(buf[o + 1], buf[o + 5], buf[o + 9]),
+			Vector3(buf[o + 2], buf[o + 6], buf[o + 10]))
+		var org := Vector3(buf[o + 3], buf[o + 7], buf[o + 11])
+		var aligned := on_slope(Transform3D(b, org), ai, half)
+		b = aligned.basis
+		org = aligned.origin
+		buf[o] = b.x.x
+		buf[o + 1] = b.y.x
+		buf[o + 2] = b.z.x
+		buf[o + 3] = org.x
+		buf[o + 4] = b.x.y
+		buf[o + 5] = b.y.y
+		buf[o + 6] = b.z.y
+		buf[o + 7] = org.y
+		buf[o + 8] = b.x.z
+		buf[o + 9] = b.y.z
+		buf[o + 10] = b.z.z
+		buf[o + 11] = org.z
+	return buf
+
+
+## A trunk collider whose tree a fix dropped.
+func _fix_drops_cyl(key: String, c: Array) -> bool:
+	if _flora_tag < 0 or c.size() < 6 or int(c[5]) != _flora_tag:
+		return false
+	for f: Dictionary in _fix.get(key, []):
+		if f.get("offset") is Array or not (f.get("at") is Array):
+			continue
+		if Vector2(float(c[0]) - float(f.at[0]), float(c[3]) - float(f.at[1])).length() < maxf(float(c[4]) * 2.0, 0.6):
+			return true
+	return false
+
+
+func _grass_clear_refresh(_payload = null) -> void:
+	if _grass and is_instance_valid(_grass) and _look_cls and _look_cls.has_method("grass_clear"):
+		_look_cls.grass_clear(_grass, grass_clear_zones())
+
+
+func chunk_key(x: float, z: float) -> String:
+	return "%d_%d" % [_ci(x), _ci(z)]
+
+
+func is_loaded(kind: String, key: String) -> bool:
+	match kind:
+		"static": return _static.get(key) is Node3D
+		"instances": return _instances.has(key)
+		"colliders": return _bodies.has(key)
+		"parts": return _part_nodes.get(key) is Node3D
+	return false
+
+
+## The physics ground at (x, z) is in: the terrain tile's heightfield body and the chunk's colliders (boxes, slabs,
+## trunks); terrain_only: the heightfield alone. The player's loading guard waits on it. True off the baked square and
+## without a bake (nothing will come).
+func ground_ready(x: float, z: float, terrain_only := false) -> bool:
+	if not ready_ok or absf(x) >= HALF or absf(z) >= HALF:
+		return true
+	var k := Vector2i(_ci(x), _ci(z))
+	var t = _tiles.get(k)
+	if not (t is Dictionary) or not (t.body as RID).is_valid():
+		return false
+	var ck = _col_key.get(k)
+	return terrain_only or ck == null or _bodies.has(ck)
+
+
+func set_flooded(on: bool) -> void:
+	if on == flooded:
+		return
+	flooded = on
+	_version += 1
+	for tj in range(_fl_range.position.y, _fl_range.end.y):
+		for ti in range(_fl_range.position.x, _fl_range.end.x):
+			var key := "%d_%d" % [ti, tj]
+			_drop_static(key)
+			skyline.drop(key)
+			_drop_instances(key)
+			_drop_body(key)
+			_drop_parts(key)
+	# terrain tiles touching the patch rebuild with the other heights
+	var i1 := _pi0 + _pnx
+	var j1 := _pj0 + _pnz
+	for k in _tiles:
+		var t: Dictionary = _tiles[k]
+		var ti: int = k.x
+		var tj: int = k.y
+		if ti * TILE_Q <= i1 and (ti + 1) * TILE_Q >= _pi0 and tj * TILE_Q <= j1 and (tj + 1) * TILE_Q >= _pj0:
+			t.lod = -1
+			if t.body.is_valid():
+				_free_body(t.body)
+				t.body = RID()
+	_scan_at = Vector3(INF, INF, INF)
+	_grass_flood()
+
+
+## The look's grass stands on the flooded heights while the lake is flooded (its rings read the dry field otherwise).
+func _grass_flood() -> void:
+	if _grass and is_instance_valid(_grass) and _look_cls and _look_cls.has_method("grass_flood"):
+		var on := flooded and not _patch.is_empty()
+		_look_cls.grass_flood(_grass, _patch if on else PackedFloat32Array(), _pnx, _pnz,
+			Vector2(-HALF + _pi0 * STEP, -HALF + _pj0 * STEP))
+
+
+## Load everything the position needs, synchronously (after a teleport, before a capture). The next frames scan from the
+## camera again: the position's colliders stay pinned PIN_MS (the rest streams around the camera as ever).
+func settle(pos: Vector3) -> void:
+	if not ready_ok:
+		return
+	_pin = pos
+	_pin_until = Time.get_ticks_msec() + PIN_MS
+	# This call explicitly promises synchronous streaming. Avoid immediately
+	# joining newly requested threaded resources from inside the load callback.
+	var was_sync := _sync_loads
+	_sync_loads = true
+	_scan(pos)
+	_sync_loads = was_sync
+	# terrain tiles on this thread
+	for k in _tiles:
+		var t: Dictionary = _tiles[k]
+		if t.task >= 0:
+			WorkerThreadPool.wait_for_task_completion(t.task)
+			t.task = -1
+	_mutex.lock()
+	_ready_tiles.append_array(_done_tiles)
+	_done_tiles.clear()
+	_mutex.unlock()
+	while not _ready_tiles.is_empty():
+		_attach_tile(_ready_tiles.pop_back())
+	for k in _tiles:
+		var t: Dictionary = _tiles[k]
+		if t.want >= 0 and t.lod != t.want:
+			_attach_tile(_build_tile(k.x, k.y, t.want, _version))
+	for path in _pending.keys():
+		var res = ResourceLoader.load_threaded_get(path)
+		_on_loaded(path, res)
+	while not _queue_inst.is_empty():
+		_load_instances(_queue_inst.pop_back())
+	while not skyline.queue.is_empty():
+		skyline.next(self)
+	while not _queue_col.is_empty():
+		_load_colliders(_queue_col.pop_back())
+	for ck in _col_tasks.keys():
+		WorkerThreadPool.wait_for_task_completion(_col_tasks[ck])
+	_col_tasks.clear()
+	_mutex.lock()
+	var dcs := _done_cols.duplicate()
+	_done_cols.clear()
+	_mutex.unlock()
+	for dc in dcs:
+		if int(dc[1]) == _version:
+			_build_colliders(dc[0], dc[2])
+	while not _queue_tbody.is_empty():
+		var tk: Vector2i = _queue_tbody.pop_back()
+		if not _tiles[tk].body.is_valid():
+			_tiles[tk].body = _tile_body(tk.x, tk.y)
+	for path in _pending.keys():
+		_on_loaded(path, ResourceLoader.load_threaded_get(path))
+	if landforms:
+		landforms.settle()
+	botany.prepare(true)
+
+
+func stats() -> Dictionary:
+	var s := _stats.duplicate()
+	var st := 0
+	for k in _static:
+		if _static[k] is Node3D:
+			st += 1
+	s["static_loaded"] = st
+	s["instance_chunks"] = _instances.size()
+	s["collider_chunks"] = _bodies.size()
+	s["parts_loaded"] = _part_nodes.size()
+	var tl := 0
+	var lods := [0, 0, 0, 0, 0]
+	for k in _tiles:
+		var t: Dictionary = _tiles[k]
+		if t.node:
+			tl += 1
+			lods[t.lod] += 1
+	s["tiles"] = tl
+	s["tile_lods"] = lods
+	s["pending"] = _pending.size() + _queue_inst.size() + skyline.queue.size() + _queue_col.size()
+	s["deform_tiles"] = _dg_tiles.size()
+	return s
+
+
+# =================================================================================================================
+# deform hook: craters and heaps dug by magic. systems/elements/destruction.gd keeps the stamps and does the web
+# maths (ground.js deform / slump) on a block of cells; the world stores the offsets, rebuilds the touched tiles and
+# says so. Cell (i, j) is the height sample at x = -HALF + i * STEP, z = -HALF + j * STEP (the cells of height_at).
+# =================================================================================================================
+
+## Height offset dug (< 0) or heaped (> 0) by magic at (x, z); 0 on untouched ground.
+func deform_offset_at(x: float, z: float) -> float:
+	if _dg.is_empty():
+		return 0.0
+	var u := clampf((x + HALF) / STEP, 0.0, _n - 1.001)
+	var v := clampf((z + HALF) / STEP, 0.0, _n - 1.001)
+	var i := int(u)
+	var j := int(v)
+	var k := j * _n + i
+	return lerpf(lerpf(_dg[k], _dg[k + 1], u - i), lerpf(_dg[k + _n], _dg[k + _n + 1], u - i), v - j)
+
+
+## The ground at (x, z) as it was before magic reshaped it.
+func base_height_at(x: float, z: float) -> float:
+	if _n == 0:
+		return 0.0
+	var u := clampf((x + HALF) / STEP, 0.0, _n - 1.001)
+	var v := clampf((z + HALF) / STEP, 0.0, _n - 1.001)
+	var i := int(u)
+	var j := int(v)
+	return lerpf(lerpf(_hb(i, j), _hb(i + 1, j), u - i), lerpf(_hb(i, j + 1), _hb(i + 1, j + 1), u - i), v - j)
+
+
+func deform_cells() -> int:
+	return _n
+
+
+## A copy of the offsets of the cell block [i0, i0 + w) × [j0, j0 + h) (row-major, zeros where nothing was dug).
+func deform_read(i0: int, j0: int, w: int, h: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(w * h)
+	if _dg.is_empty():
+		return out
+	for b in h:
+		var j := clampi(j0 + b, 0, _n - 1)
+		for a in w:
+			out[b * w + a] = _dg[j * _n + clampi(i0 + a, 0, _n - 1)]
+	return out
+
+
+## The heights before magic of the same block.
+func base_read(i0: int, j0: int, w: int, h: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(w * h)
+	for b in h:
+		for a in w:
+			out[b * w + a] = _hb(i0 + a, j0 + b)
+	return out
+
+
+## Write a block of offsets back (deform_read, changed). The touched tiles get their heightfield collider patched now
+## (she never falls through a fresh crater) and their mesh rebuilt on a worker (deform_flush() waits for it). Emits
+## terrain:deformed: `ev` (x, z, r, amount, kind …) plus the block's rectangle x0 x1 z0 z1 in metres. Returns that.
+func deform_write(i0: int, j0: int, w: int, h: int, block: PackedFloat32Array, ev: Dictionary = {}) -> Dictionary:
+	if _n == 0 or block.size() < w * h:
+		return {}
+	var c := Rect2i(i0, j0, w, h).intersection(Rect2i(0, 0, _n, _n))
+	if c.size.x <= 0 or c.size.y <= 0:
+		return {}
+	if _dg.is_empty(): # built aside, then swapped in: a tile build on a worker sees no grid or the whole zeroed one
+		var fresh := PackedFloat32Array()
+		fresh.resize(_n * _n)
+		fresh.fill(0.0)
+		_mutex.lock()
+		_dg = fresh
+		_mutex.unlock()
+	# a tile build running on a worker may read these cells half written: its result is dropped (tile "dv" serial)
+	for j in range(c.position.y, c.end.y):
+		var b := (j - j0) * w - i0
+		var row := j * _n
+		for i in range(c.position.x, c.end.x):
+			_dg[row + i] = block[b + i]
+	if _dg_batch > 0:
+		_dg_rect = c if _dg_rect.size.x <= 0 else _dg_rect.merge(c)
+		return {}
+	_dg_refresh(c)
+	var e := ev.duplicate()
+	e.merge({"x0": -HALF + c.position.x * STEP, "x1": -HALF + (c.end.x - 1) * STEP,
+		"z0": -HALF + c.position.y * STEP, "z1": -HALF + (c.end.y - 1) * STEP}, true)
+	G.emit("terrain:deformed", e)
+	return e
+
+
+## Hold tile refreshes while many blocks are written (a replay of saved stamps); the close refreshes the union once
+## and emits one terrain:deformed {kind: "restore"}.
+func deform_batch(on: bool) -> void:
+	_dg_batch = maxi(0, _dg_batch + (1 if on else -1))
+	if on or _dg_batch > 0 or _dg_rect.size.x <= 0:
+		return
+	var c := _dg_rect
+	_dg_rect = Rect2i()
+	_dg_refresh(c)
+	var x0 := -HALF + c.position.x * STEP
+	var x1 := -HALF + (c.end.x - 1) * STEP
+	var z0 := -HALF + c.position.y * STEP
+	var z1 := -HALF + (c.end.y - 1) * STEP
+	G.emit("terrain:deformed", {"kind": "restore", "x": (x0 + x1) * 0.5, "z": (z0 + z1) * 0.5,
+		"r": Vector2(x1 - x0, z1 - z0).length() * 0.5, "amount": 0.0, "x0": x0, "x1": x1, "z0": z0, "z1": z1})
+
+
+## Every crater and heap gone: the land as baked (tiles that carried deform rebuild; the grid stays allocated).
+func deform_clear() -> void:
+	if _dg.is_empty():
+		return
+	var tiles := _dg_tiles.keys()
+	_dg.fill(0.0) # kept allocated: a build on a worker reads zeros, or old offsets in a tile rebuilt below
+	for k in tiles:
+		_dg_refresh(Rect2i(k.x * TILE_Q, k.y * TILE_Q, TILE_Q + 1, TILE_Q + 1))
+	_dg_tiles.clear()
+	G.emit("terrain:deformed", {"kind": "reset", "x": 0.0, "z": 0.0, "r": HALF * 1.5, "amount": 0.0,
+		"x0": -HALF, "x1": HALF, "z0": -HALF, "z1": HALF})
+
+
+## Finish the tile meshes deform is rebuilding, now (tests, captures).
+func deform_flush() -> void:
+	for n in 4:
+		var waited := false
+		for k in _tiles:
+			var t: Dictionary = _tiles[k]
+			if t.task >= 0:
+				WorkerThreadPool.wait_for_task_completion(t.task)
+				t.task = -1
+				waited = true
+		_mutex.lock()
+		_ready_tiles.append_array(_done_tiles)
+		_done_tiles.clear()
+		_mutex.unlock()
+		while not _ready_tiles.is_empty():
+			_attach_tile(_ready_tiles.pop_front()) # a build older than the last write starts again
+		if not waited:
+			return
+
+
+## The tiles holding cells c (± a normal's reach): heightfield patched now, mesh rebuilt on a worker (the tile's
+## "dv" serial counts the writes: a build started before the last one is dropped when it comes back).
+func _dg_refresh(c: Rect2i) -> void:
+	var a := c.grow(2)
+	for tj in range(clampi((a.position.y - 1) / TILE_Q, 0, NC - 1), clampi((a.end.y - 1) / TILE_Q, 0, NC - 1) + 1):
+		for ti in range(clampi((a.position.x - 1) / TILE_Q, 0, NC - 1), clampi((a.end.x - 1) / TILE_Q, 0, NC - 1) + 1):
+			var k := Vector2i(ti, tj)
+			_dg_tiles[k] = true
+			var t: Dictionary = _tiles.get(k, {})
+			if t.is_empty():
+				continue
+			t["dv"] = int(t.get("dv", 0)) + 1
+			if t.body.is_valid():
+				_patch_body(t.body, k, a)
+			var lod: int = t.want if t.want >= 0 else t.lod
+			if lod >= 0 and t.task < 0: # (a build in flight comes back stale and starts again: _attach_tile)
+				t.task = WorkerThreadPool.add_task(_build_tile_task.bind(ti, tj, lod, _version, t.dv))
+
+
+func _patch_body(body: RID, k: Vector2i, a: Rect2i) -> void:
+	var shape := PhysicsServer3D.body_get_shape(body, 0)
+	var d: Dictionary = PhysicsServer3D.shape_get_data(shape)
+	var hs: PackedFloat32Array = d.get("heights", PackedFloat32Array())
+	var w := TILE_Q + 1
+	if hs.size() != w * w:
+		return
+	var i0 := k.x * TILE_Q
+	var j0 := k.y * TILE_Q
+	var lo := float(d.get("min_height", INF))
+	var hi := float(d.get("max_height", -INF))
+	for j in range(maxi(a.position.y, j0), mini(a.end.y, j0 + w)):
+		for i in range(maxi(a.position.x, i0), mini(a.end.x, i0 + w)):
+			var h := _hs(i, j)
+			hs[(j - j0) * w + (i - i0)] = h
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+	PhysicsServer3D.shape_set_data(shape, {"width": w, "depth": w, "heights": hs, "min_height": lo, "max_height": hi})
+
+
+# ---- story places magic must not reshape (web ground.js carveGuard / protectionAt, from anchors.json) ----------------
+
+## The web JOURNEY_ANCHORS (data/journey-map.js); anchors.json also holds the world's other anchors.
+const STORY_ANCHORS := ["home", "book", "homeDoor", "townWitch", "franDoor", "franLesson", "franTrial", "lakeCrossing",
+	"farewell", "wilds", "gate", "roof", "repair", "innDoor", "innDesk", "innRoom", "shop", "practice"]
+const GUARD_FADE := 10.0
+
+
+func _build_guard(an: Dictionary) -> void:
+	_guard.clear()
+	_story.clear()
+	var poi: Dictionary = an.get("poi", {})
+	var anc: Dictionary = an.get("anchors", {})
+	var city = poi.get("bellcrown") # web CITY.x, CITY.z - 90: the city and its fields
+	if city is Dictionary:
+		_guard.append([float(city.x), float(city.z), 265.0])
+	for p in [["hometown", 12.0], ["trial", 8.0], ["farewell", 8.0]]:
+		var o = poi.get(p[0])
+		if o is Dictionary:
+			_guard.append([float(o.x), float(o.z), float(o.r) + float(p[1])])
+	var fd = anc.get("franDoor")
+	if fd is Dictionary:
+		_guard.append([float(fd.x), float(fd.z) - 6.0, 26.0]) # Fran's cottage and her practice ground
+	for id in STORY_ANCHORS:
+		var a = anc.get(id)
+		if a is Dictionary:
+			_guard.append([float(a.x), float(a.z), 14.0])
+			_story.append(Vector2(float(a.x), float(a.z)))
+
+
+static func _sstep(a: float, b: float, x: float) -> float:
+	var t := clampf((x - a) / (b - a), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+
+## 0..1: how strongly (x, z) is warded (settlements, shrines, quest spots: 1 within 4 m of a story anchor and inside
+## the two story houses, 0 about 10 m out). The city's paving lies inside its carve_guard disc.
+func protection_at(x: float, z: float) -> float:
+	if districts.cleared(x, z):
+		return 1.0
+	if (absf(x - 2220.0) < 13.0 and absf(z - 48.0) < 12.0) or (absf(x - 2055.0) < 13.0 and absf(z + 35.0) < 13.0):
+		return 1.0 # web journeyIndoor(x, z, 3): her home, Fran's cottage
+	var best := INF
+	for p in _story:
+		best = minf(best, (p.x - x) * (p.x - x) + (p.y - z) * (p.y - z))
+	return _sstep(10.0, 4.0, sqrt(best))
+
+
+## 0..1: how firmly (x, z) refuses to be carved, burnt bare or wrecked by magic (1 = untouchable).
+func carve_guard(x: float, z: float) -> float:
+	if districts.cleared(x, z):
+		return 1.0
+	var g := 0.0
+	for s in _guard:
+		var dx: float = x - s[0]
+		var dz: float = z - s[1]
+		var R: float = s[2] + GUARD_FADE
+		if dx * dx + dz * dz >= R * R:
+			continue
+		g = maxf(g, _sstep(R, s[2], sqrt(dx * dx + dz * dz)))
+		if g >= 1.0:
+			return 1.0
+	return 1.0 if g > 0.999 else maxf(g, protection_at(x, z))
+
+
+## True when a guard disc reaches within R of (x, z) (web guardNear).
+func guard_near(x: float, z: float, R: float) -> bool:
+	for s in _guard:
+		if Vector2(x - s[0], z - s[1]).length() < R + float(s[2]) + GUARD_FADE:
+			return true
+	return false
+
+
+# =================================================================================================================
+# per frame: scan when the camera moved, then a few loads per frame
+# =================================================================================================================
+
+func _process(dt: float) -> void:
+	if not ready_ok:
+		return
+	if landforms and not landforms.ready_ok:
+		landforms.poll()
+	if _fly and camera:
+		_fly_move(dt)
+	var t0 := Time.get_ticks_usec()
+	if _bench > 0.0 and camera:
+		_bench_move(dt)
+	var c := _camera()
+	var p: Vector3 = c.global_position if c else _scan_at
+	if not p.is_finite():
+		return
+	_scan_frames += 1
+	var her := _player_feet()
+	var moved := her.is_finite() != _her.is_finite() or (her.is_finite() and her.distance_squared_to(_her) > 64.0)
+	if _pin_until > 0 and Time.get_ticks_msec() > _pin_until:
+		_pin_until = 0   # the settle pin is over: scan without it
+		moved = true
+	if p.distance_squared_to(_scan_at) > 64.0 or moved or _scan_frames > 90:
+		_scan(p)
+		_cost_mark("scan", t0)
+	_pump()
+	botany.prepare()
+	var pl = G.sys("player")
+	if G.mode == "play" and her.is_finite() and not get_tree().paused:
+		meadow.advance(dt, her, pl.grounded and not pl.on_broom and not pl.holding, pl.vel.y)
+	_hearth.update(pl.pos if pl else p, Time.get_ticks_msec() * 0.001)
+	var sk = G.sys("sky")
+	if sk and districts.active:
+		districts.tick(sk)
+	_lamps.update(p, maxf(float(sk.weather.night), float(sk.weather.eclipse) * 0.8) if sk else 0.0, dt, self)
+	if _grass and (absf(p.x - _grass_at.x) > 0.5 or absf(p.z - _grass_at.z) > 0.5):
+		_grass_at = p
+		_look_cls.grass_follow(_grass, p)
+	if water_node and (absf(p.x - water_node.position.x) > 64.0 or absf(p.z - water_node.position.z) > 64.0):
+		water_node.position = Vector3(snappedf(p.x, 64.0), SEA, snappedf(p.z, 64.0))
+	if _bench > 0.0 and _bench_n < _bench_dt.size():
+		_bench_dt[_bench_n] = dt * 1000.0
+		_bench_work[_bench_n] = (Time.get_ticks_usec() - t0) / 1000.0
+		_bench_n += 1
+		if _bench_n == 10: # warm-up over (window, first shader compiles)
+			for ck in _cost:
+				_cost[ck] = 0.0
+
+
+## Bench path: the home anchor to the city gate (4.4 km west) at broom height, BENCH_SPEED m/s.
+const BENCH_SPEED := 90.0
+
+func _bench_move(dt: float) -> void:
+	_bench_t += dt
+	var a := Vector3(2220, 0, 50)
+	var b := Vector3(-2160, 0, -459)
+	var f := clampf(_bench_t * BENCH_SPEED / a.distance_to(b), 0.0, 1.0)
+	var p := a.lerp(b, f)
+	var ahead := a.lerp(b, minf(f + 0.02, 1.0))
+	p.y = maxf(height_at(p.x, p.z), SEA) + 45.0
+	ahead.y = maxf(height_at(ahead.x, ahead.z), SEA) + 25.0
+	camera.look_at_from_position(p, ahead)
+	if _bench_t >= _bench or f >= 1.0:
+		_bench = 0.0
+		_bench_report()
+
+
+func _bench_report() -> void:
+	var dts := _bench_dt.slice(10, _bench_n) # skip the first frames (window, shader compiles)
+	var work := _bench_work.slice(10, _bench_n)
+	dts.sort()
+	work.sort()
+	var n := dts.size()
+	var hitch := 0
+	for v in dts:
+		if v > 33.4:
+			hitch += 1
+	print("[world] bench: %d frames over %.1f s, %.0f m at %d m/s" % [n, _bench_t, _bench_t * BENCH_SPEED, int(BENCH_SPEED)])
+	print("[world] bench frame ms: p50 %.1f p95 %.1f p99 %.1f max %.1f; frames over 33 ms: %d" % [
+		dts[n / 2], dts[int(n * 0.95)], dts[int(n * 0.99)], dts[n - 1], hitch])
+	print("[world] bench streaming work on the main thread ms: p50 %.2f p95 %.2f p99 %.2f max %.1f" % [
+		work[n / 2], work[int(n * 0.95)], work[int(n * 0.99)], work[n - 1]])
+	print("[world] bench stats: ", stats())
+	print("[world] bench worst main-thread ms per step: ", _cost)
+	print("[world] bench render: %d draw calls, %d primitives, %d objects in the last frame" % [
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
+	get_tree().quit()
+
+
+func _camera() -> Camera3D:
+	if camera:
+		return camera
+	if G.camera and is_instance_valid(G.camera):
+		return G.camera
+	var vp := get_viewport()
+	return vp.get_camera_3d() if vp else null
+
+
+func _ci(v: float) -> int:
+	return clampi(int(floor((v + HALF) / CHUNK)), 0, NC - 1)
+
+
+func _rect_dist(p: Vector3, i: int, j: int) -> float:
+	var x0 := -HALF + i * CHUNK
+	var z0 := -HALF + j * CHUNK
+	var dx := maxf(maxf(x0 - p.x, p.x - (x0 + CHUNK)), 0.0)
+	var dz := maxf(maxf(z0 - p.z, p.z - (z0 + CHUNK)), 0.0)
+	return sqrt(dx * dx + dz * dz)
+
+
+## Distance from the nearest collider centre (the camera at the last scan, her feet, a settle pin) to tile / chunk (i, j).
+func _col_dist(i: int, j: int) -> float:
+	var d := _rect_dist(_scan_at, i, j)
+	if _her.is_finite():
+		d = minf(d, _rect_dist(_her, i, j))
+	if _pin_until > 0:
+		d = minf(d, _rect_dist(_pin, i, j))
+	return d
+
+
+func _col_key_dist(key: String) -> float:
+	var ij := key.split("_")
+	return _col_dist(int(ij[0]), int(ij[1]))
+
+
+## The player's feet (INF without a player): colliders stream around her too.
+func _player_feet() -> Vector3:
+	var pl = G.sys("player")
+	if pl == null or pl.get("body") == null:
+		return Vector3(INF, INF, INF)
+	return pl.pos
+
+
+func _box_dist(p: Vector3, box: Array) -> float:
+	var lo: Array = box[0]
+	var hi: Array = box[1]
+	var dx := maxf(maxf(float(lo[0]) - p.x, p.x - float(hi[0])), 0.0)
+	var dz := maxf(maxf(float(lo[2]) - p.z, p.z - float(hi[2])), 0.0)
+	return sqrt(dx * dx + dz * dz)
+
+
+func _use_flooded(key: String) -> bool:
+	if not flooded:
+		return false
+	var ij := key.split("_")
+	return _fl_range.has_point(Vector2i(int(ij[0]), int(ij[1])))
+
+
+func _scan(p: Vector3) -> void:
+	_scan_at = p
+	_scan_frames = 0
+	_her = _player_feet()
+	var lod_d: Array = R["lod"]
+	var r_col := float(R["collider"])
+	# terrain tiles: LOD by distance from the camera, heightfield collision near the camera, her and a settle pin
+	for tj in NC:
+		for ti in NC:
+			var k := Vector2i(ti, tj)
+			var d := _rect_dist(p, ti, tj)
+			var want := LODS - 1
+			for l in lod_d.size():
+				if d < float(lod_d[l]):
+					want = l
+					break
+			if _mp and _mp.lod_tiles.has(k):   # round 20's landforms keep their silhouettes from afar
+				want = mini(want, 2)
+			var t: Dictionary = _tiles.get(k, {})
+			if t.is_empty():
+				t = {"lod": -1, "want": -1, "node": null, "task": -1, "body": RID(), "ver": -1}
+				_tiles[k] = t
+			t.want = want
+			if t.task < 0 and (t.lod != want or t.ver != _version):
+				t.task = WorkerThreadPool.add_task(_build_tile_task.bind(ti, tj, want, _version, int(t.get("dv", 0))))
+			var dc := _col_dist(ti, tj)
+			if dc < r_col:
+				if not t.body.is_valid() and not _queue_tbody.has(k):
+					_queue_tbody.append(k)
+			elif dc > r_col * 1.25 and t.body.is_valid():
+				_free_body(t.body)
+				t.body = RID()
+	# static chunks
+	var r_static := float(R["static"])
+	for key in _chunks:
+		var row: Dictionary = _fl_chunks.get(key, _chunks[key]) if _use_flooded(key) else _chunks[key]
+		var d := _box_dist(p, row.aabb)
+		if d < r_static and not _static.has(key):
+			_request("static", key, DIR + ("flooded/" if _use_flooded(key) else "") + str(row.file))
+		elif d > r_static * 1.15 and _static.has(key):
+			_drop_static(key)
+	for key in _fl_chunks: # a flooded-only chunk (nothing there when dry)
+		if not _chunks.has(key) and _use_flooded(key) and not _static.has(key) and _box_dist(p, _fl_chunks[key].aabb) < r_static:
+			_request("static", key, DIR + "flooded/" + str(_fl_chunks[key].file))
+	# instances (load out to the tree range; each block hides itself by its own visibility range)
+	var r_inst := maxf(float(R["tree"]), float(R["inst"]))
+	for key in _inst:
+		var row: Dictionary = _inst[key]
+		var d := _rect_dist(p, int(row.i), int(row.j))
+		skyline.consider(key, d)
+		if d < r_inst and not _instances.has(key) and not _queue_inst.has(key):
+			_queue_inst.append(key)
+		elif d > r_inst * 1.15 and _instances.has(key):
+			_drop_instances(key)
+	# parts
+	var r_parts := float(R["parts"])
+	for key in _parts:
+		var ij: PackedStringArray = key.split("_")
+		var d := _rect_dist(p, int(ij[0]), int(ij[1]))
+		if d < r_parts and not _part_nodes.has(key):
+			var tp := Time.get_ticks_usec()
+			_load_parts(key)
+			_cost_mark("parts", tp)
+		elif d > r_parts * 1.15 and _part_nodes.has(key):
+			_drop_parts(key)
+	# colliders
+	for key in _cols:
+		var row: Dictionary = _cols[key]
+		var d := _col_dist(int(row.i), int(row.j))
+		if d < r_col and not _bodies.has(key) and not _queue_col.has(key):
+			_queue_col.append(key)
+		elif d > r_col * 1.25 and _bodies.has(key):
+			_drop_body(key)
+	# nearest first (popped from the back): the ground under her before the ground around her
+	_queue_inst.sort_custom(func(a, b): return _key_dist(p, a) > _key_dist(p, b))
+	_queue_col.sort_custom(func(a, b): return _col_key_dist(a) > _col_key_dist(b))
+	_queue_tbody.sort_custom(func(a, b): return _col_dist(a.x, a.y) > _col_dist(b.x, b.y))
+
+
+func _key_dist(p: Vector3, key: String) -> float:
+	var ij := key.split("_")
+	return _rect_dist(p, int(ij[0]), int(ij[1]))
+
+
+const TILE_ATTACH_PER_FRAME := 2 # terrain tile meshes uploaded per frame (each ~17k vertices at LOD 0)
+
+func _pump() -> void:
+	var budget := int(R.get("per_frame", 3))
+	var t0 := Time.get_ticks_usec()
+	# finished terrain tiles (worker threads) → a few uploads per frame
+	_mutex.lock()
+	if not _done_tiles.is_empty():
+		_ready_tiles.append_array(_done_tiles)
+		_done_tiles.clear()
+	_mutex.unlock()
+	var a := 0
+	while not _ready_tiles.is_empty() and a < TILE_ATTACH_PER_FRAME:
+		_attach_tile(_ready_tiles.pop_front())
+		a += 1
+	var t1 := _cost_mark("tiles", t0)
+	# threaded resource loads (static chunks)
+	if not _pending.is_empty():
+		var n := 0
+		for path in _pending.keys():
+			var st := ResourceLoader.load_threaded_get_status(path)
+			if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				continue
+			var res = ResourceLoader.load_threaded_get(path) if st == ResourceLoader.THREAD_LOAD_LOADED else null
+			_on_loaded(path, res)
+			n += 1
+			if n >= budget:
+				break
+	t1 = _cost_mark("static", t1)
+	if not _queue_inst.is_empty():
+		_load_instances(_queue_inst.pop_back())
+	elif not skyline.queue.is_empty():
+		skyline.next(self)
+	t1 = _cost_mark("instances", t1)
+	if not _queue_col.is_empty() and _col_tasks.size() < 2:
+		var ck: String = _queue_col.pop_back()
+		var cp := _col_path(ck)
+		if cp != "" and not _col_tasks.has(ck):
+			_col_tasks[ck] = WorkerThreadPool.add_task(_parse_cols_task.bind(ck, cp, _version))
+	if not _col_tasks.is_empty():
+		_mutex.lock()
+		var dc: Array = _done_cols.pop_front() if not _done_cols.is_empty() else []
+		_mutex.unlock()
+		if not dc.is_empty():
+			WorkerThreadPool.wait_for_task_completion(_col_tasks[dc[0]])
+			_col_tasks.erase(dc[0])
+			var cdist := _col_key_dist(dc[0])
+			if int(dc[1]) == _version and cdist < float(R["collider"]) * 1.25:
+				_build_colliders(dc[0], dc[2])
+			elif cdist < float(R["collider"]) and not _bodies.has(dc[0]) and not _queue_col.has(dc[0]):
+				# parsed before a lake change (set_flooded): read it again now, not at the next scan (≤ 90 frames)
+				_queue_col.append(dc[0])
+	t1 = _cost_mark("colliders", t1)
+	# terrain heightfield bodies near the camera and her, one per frame
+	if not _queue_tbody.is_empty():
+		var tk: Vector2i = _queue_tbody.pop_back()
+		var tt: Dictionary = _tiles[tk]
+		if not tt.body.is_valid() and _col_dist(tk.x, tk.y) < float(R["collider"]):
+			tt.body = _tile_body(tk.x, tk.y)
+	_cost_mark("tile_bodies", t1)
+
+
+func _cost_mark(step: String, since: int) -> int:
+	var now := Time.get_ticks_usec()
+	_cost[step] = maxf(_cost[step], (now - since) / 1000.0)
+	return now
+
+
+# =================================================================================================================
+# terrain
+# =================================================================================================================
+
+func _hs(i: int, j: int) -> float:
+	i = clampi(i, 0, _n - 1)
+	j = clampi(j, 0, _n - 1)
+	var d := 0.0 if _dg.is_empty() else _dg[j * _n + i]
+	if flooded and i >= _pi0 and j >= _pj0 and i < _pi0 + _pnx and j < _pj0 + _pnz:
+		return _patch[(j - _pj0) * _pnx + (i - _pi0)] + d
+	return _h[j * _n + i] + d
+
+
+## The sample before magic dug it (the flooded lake applied).
+func _hb(i: int, j: int) -> float:
+	i = clampi(i, 0, _n - 1)
+	j = clampi(j, 0, _n - 1)
+	if flooded and i >= _pi0 and j >= _pj0 and i < _pi0 + _pnx and j < _pj0 + _pnz:
+		return _patch[(j - _pj0) * _pnx + (i - _pi0)]
+	return _h[j * _n + i]
+
+
+func _build_tile_task(ti: int, tj: int, lod: int, ver: int, dv := 0) -> void:
+	var r := _build_tile(ti, tj, lod, ver, dv)
+	_mutex.lock()
+	_done_tiles.append(r)
+	_mutex.unlock()
+
+
+## Mesh arrays of one terrain tile (worker thread): a (q+1)² grid + a skirt round the edge against LOD cracks.
+func _build_tile(ti: int, tj: int, lod: int, ver: int, dv := -1) -> Array:
+	var s := 1 << lod
+	var q := TILE_Q / s
+	var i0 := ti * TILE_Q
+	var j0 := tj * TILE_Q
+	var cx := -HALF + (ti + 0.5) * CHUNK
+	var cz := -HALF + (tj + 0.5) * CHUNK
+	var w := q + 1
+	var nv := w * w
+	var skirt := 1.5 * s + 1.0
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	verts.resize(nv + 4 * w)
+	norms.resize(nv + 4 * w)
+	var ds := 2.0 * s * STEP
+	for b in w:
+		var gj := j0 + b * s
+		for a in w:
+			var gi := i0 + a * s
+			var k := b * w + a
+			verts[k] = Vector3(-HALF + gi * STEP - cx, _hs(gi, gj), -HALF + gj * STEP - cz)
+			norms[k] = Vector3(_hs(gi - s, gj) - _hs(gi + s, gj), ds, _hs(gi, gj - s) - _hs(gi, gj + s)).normalized()
+	var idx := PackedInt32Array()
+	idx.resize(q * q * 6 + 4 * q * 12)
+	var o := 0
+	for b in q:
+		for a in q:
+			var k := b * w + a
+			# clockwise seen from above (Godot's front face)
+			idx[o] = k; idx[o + 1] = k + 1; idx[o + 2] = k + w
+			idx[o + 3] = k + 1; idx[o + 4] = k + w + 1; idx[o + 5] = k + w
+			o += 6
+	# skirt: the four edges, each vertex copied `skirt` metres down; strips drawn from both sides
+	var edges := [[0, 1], [w * (w - 1), 1], [0, w], [w - 1, w]]
+	var sv := nv
+	for e in edges:
+		var start: int = e[0]
+		var stride: int = e[1]
+		for a in w:
+			var k: int = start + a * stride
+			verts[sv + a] = verts[k] - Vector3(0, skirt, 0)
+			norms[sv + a] = norms[k]
+		for a in q:
+			var t0: int = start + a * stride
+			var t1: int = start + (a + 1) * stride
+			var b0 := sv + a
+			var b1 := sv + a + 1
+			for tri in [[t0, t1, b0], [t1, b1, b0], [t0, b0, t1], [t1, b0, b1]]:
+				idx[o] = tri[0]; idx[o + 1] = tri[1]; idx[o + 2] = tri[2]
+				o += 3
+		sv += w
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = idx
+	# Read the same triangles that will be uploaded. Keep the vegetation
+	# in this result so a stale deformation discards both together.
+	var plants := understory.scatter(ti, tj, verts) if lod == 0 else []
+	return [ti, tj, lod, ver, arrays, dv, plants]
+
+
+func _attach_tile(r: Array) -> void:
+	var k := Vector2i(r[0], r[1])
+	var t: Dictionary = _tiles.get(k, {})
+	if t.is_empty():
+		return
+	if t.task >= 0: # the task that made r (one per tile at a time) has finished: release it
+		WorkerThreadPool.wait_for_task_completion(t.task)
+		t.task = -1
+	if int(r[3]) != _version:
+		return
+	if int(r[5]) >= 0 and int(r[5]) != int(t.get("dv", 0)): # magic reshaped the tile while it was built: again
+		t.task = WorkerThreadPool.add_task(_build_tile_task.bind(k.x, k.y, t.want if t.want >= 0 else int(r[2]), _version, t.dv))
+		return
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, r[4])
+	var mi: MeshInstance3D = t.node
+	if mi == null:
+		mi = MeshInstance3D.new()
+		mi.name = "terrain_%d_%d" % [k.x, k.y]
+		mi.position = Vector3(-HALF + (k.x + 0.5) * CHUNK, 0, -HALF + (k.y + 0.5) * CHUNK)
+		mi.material_override = _terrain_mat
+		root.add_child(mi)
+		t.node = mi
+	mi.mesh = mesh
+	understory.attach(mi, r[6])
+	t.lod = r[2]
+	t.ver = r[3]
+	_stats.tile_builds += 1
+
+
+## Heightfield collision for one tile (129² samples of the 2 m grid, scaled ×2 in x and z).
+func _tile_body(ti: int, tj: int) -> RID:
+	var w := TILE_Q + 1
+	var hs := PackedFloat32Array()
+	hs.resize(w * w)
+	var lo := INF
+	var hi := -INF
+	for b in w:
+		for a in w:
+			var h := _hs(ti * TILE_Q + a, tj * TILE_Q + b)
+			hs[b * w + a] = h
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+	var shape := PhysicsServer3D.heightmap_shape_create()
+	PhysicsServer3D.shape_set_data(shape, {"width": w, "depth": w, "heights": hs, "min_height": lo, "max_height": hi})
+	var body := PhysicsServer3D.body_create()
+	PhysicsServer3D.body_set_mode(body, PhysicsServer3D.BODY_MODE_STATIC)
+	PhysicsServer3D.body_set_space(body, _space)
+	var xf := Transform3D(Basis.from_scale(Vector3(STEP, 1.0, STEP)), Vector3(-HALF + (ti + 0.5) * CHUNK, 0, -HALF + (tj + 0.5) * CHUNK))
+	PhysicsServer3D.body_add_shape(body, shape, xf)
+	return body
+
+
+func _free_body(body: RID) -> void:
+	var shapes: Array[RID] = []
+	for s in PhysicsServer3D.body_get_shape_count(body):
+		shapes.append(PhysicsServer3D.body_get_shape(body, s))
+	PhysicsServer3D.free_rid(body)
+	for sh in shapes:
+		PhysicsServer3D.free_rid(sh)
+
+
+# =================================================================================================================
+# static chunks and parts (imported GLB scenes, threaded loads)
+# =================================================================================================================
+
+func _request(kind: String, key: String, path: String) -> void:
+	if kind == "static":
+		_static[key] = "loading"
+	if _pending.has(path):
+		return
+	if ResourceLoader.exists(path):
+		_pending[path] = [kind, key, _version]
+		if _sync_loads:
+			_on_loaded(path, ResourceLoader.load(path))
+		else:
+			ResourceLoader.load_threaded_request(path, "", false)
+	else:
+		push_warning("[world] not imported: %s" % path)
+		if kind == "static":
+			_static.erase(key)
+
+
+func _on_loaded(path: String, res) -> void:
+	var info: Array = _pending.get(path, [])
+	_pending.erase(path)
+	if info.is_empty():
+		return
+	var kind: String = info[0]
+	var key: String = info[1]
+	if kind == "part":
+		var holder = _part_nodes.get(key)
+		if int(info[2]) != _version or not (holder is Node3D) or not (res is PackedScene):
+			return
+		var row: Dictionary = info[3]
+		var pn: Node3D = (res as PackedScene).instantiate()
+		_apply_materials(pn)
+		pn.name = str(row.id)
+		pn.transform = _xf12(row.transform)
+		pn.set_meta("part", row)
+		if row.get("cat") == "shell":
+			trim.street.shell(pn, str(row.id), details.material())
+		(holder as Node3D).add_child(pn)
+		return
+	if kind == "static":
+		if int(info[2]) != _version or not (_static.get(key) is String):
+			return
+		if not (res is PackedScene):
+			_static.erase(key)
+			return
+		var t0 := Time.get_ticks_usec()
+		var n: Node3D = (res as PackedScene).instantiate()
+		_apply_materials(n)
+		if not path.contains("/flooded/"):
+			trim.attach(n, _chunks.get(key, {}), material_factory, details.material())
+			details.attach(n, _chunks.get(key, {}), height_at)
+			country.attach(n, key, height_at, details.material())
+		root.add_child(n)
+		_static[key] = n
+		_stats.chunk_loads += 1
+		_stats.load_ms_max = maxf(_stats.load_ms_max, (Time.get_ticks_usec() - t0) / 1000.0)
+
+
+func _drop_static(key: String) -> void:
+	var n = _static.get(key)
+	_static.erase(key)
+	if n is Node3D:
+		n.queue_free()
+
+
+func _load_parts(key: String) -> void:
+	var rows: Array = (_fl_parts.get(key, []) if _use_flooded(key) else _parts.get(key, []))
+	var holder := Node3D.new()
+	holder.name = "parts_" + key
+	root.add_child(holder)
+	_part_nodes[key] = holder
+	var pre := "flooded/" if _use_flooded(key) else ""
+	for row in rows:
+		var path: String = DIR + pre + str(row.file)
+		if not ResourceLoader.exists(path):
+			continue
+		if not _pending.has(path):
+			_pending[path] = ["part", key, _version, row]
+			if _sync_loads:
+				_on_loaded(path, ResourceLoader.load(path))
+			else:
+				ResourceLoader.load_threaded_request(path, "", false)
+
+
+func _drop_parts(key: String) -> void:
+	var n = _part_nodes.get(key)
+	_part_nodes.erase(key)
+	if n is Node3D:
+		n.queue_free()
+
+
+## Column-major basis + origin (12 floats) → Transform3D.
+func _xf12(a: Array) -> Transform3D:
+	return Transform3D(Vector3(a[0], a[1], a[2]), Vector3(a[3], a[4], a[5]), Vector3(a[6], a[7], a[8]), Vector3(a[9], a[10], a[11]))
+
+
+func _apply_materials(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.mesh:
+			for s in mi.mesh.get_surface_count():
+				var m := mi.mesh.surface_get_material(s)
+				var nm: String = m.resource_name if m else String(mi.name)
+				if nm.begins_with("wm"):
+					mi.set_surface_override_material(s, material(int(nm.substr(2))))
+	for c in n.get_children():
+		_apply_materials(c)
+
+
+## The client material of a web material id (materials.json row), shared by every chunk.
+func material(id: int) -> Material:
+	if _mats.has(id):
+		return _mats[id]
+	var row: Dictionary = _mat_rows[id] if id >= 0 and id < _mat_rows.size() else {}
+	if str(row.get("name", "")) == "landforms_fall" and landforms and landforms.crag:
+		_mats[id] = _hidden_material()
+		return _mats[id]
+	if str(row.get("name", "")) == "setpiece_pool" and G.has_sys("water"): # systems/water draws the rock pools
+		_mats[id] = _hidden_material()
+		return _mats[id]
+	var m: Material = material_factory.call(row) if material_factory.is_valid() else null
+	if m == null:
+		m = _placeholder(row)
+	_mats[id] = m
+	return m
+
+
+## systems/look hooks (class Look, static): the toon terrain material and the grass rings, both fed by the baked data
+## texture. The look sets material_factory itself in its setup(). Looked up at run time, so the world also runs
+## without the look system.
+func _hook_look() -> void:
+	var lk = G.sys("look")
+	_look_cls = lk.get_script() if lk else null
+	if _look_cls == null or _data_tex == null:
+		_look_cls = null
+		return
+	var rect := Vector4(-HALF, -HALF, 2.0 * HALF, 2.0 * HALF)
+	if _look_cls.has_method("terrain_material"):
+		var tm = _look_cls.terrain_material(_data_tex, rect)
+		if tm is ShaderMaterial:
+			_terrain_mat = tm
+			if _look_cls.has_method("terrain_ground"):
+				_look_cls.terrain_ground(_terrain_mat, _web_clearings(), _ground_noise)
+	if _look_cls.has_method("grass") and _look_cls.has_method("grass_follow"):
+		_grass = _look_cls.grass(_data_tex, rect, G.quality, 0.0, _ground_noise)
+		if _grass:
+			root.add_child(_grass)
+			_grass_clear_refresh()
+			_grass_flood()
+			G.on("water:bodies", _grass_clear_refresh)
+
+
+## Material ids re-resolve after the factory changes: every loaded chunk, part and instance block takes the new ones.
+func _refresh_materials() -> void:
+	_mats.clear()
+	for key in _static:
+		if _static[key] is Node3D:
+			_apply_materials(_static[key])
+	for key in _part_nodes:
+		if _part_nodes[key] is Node3D:
+			_apply_materials(_part_nodes[key])
+	for key in _instances:
+		for mmi in (_instances[key] as Node3D).get_children():
+			if mmi.has_meta("wm"):
+				mmi.material_override = _own_material(mmi)
+			_src_material(mmi)
+
+
+func _hidden_material() -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = "shader_type spatial;\nrender_mode unshaded, cull_disabled;\nvoid vertex() { POSITION = vec4(2.0, 2.0, 2.0, 1.0); }\nvoid fragment() { ALBEDO = vec3(0.0); }\n"
+	sm.shader = sh
+	return sm
+
+
+func _placeholder(row: Dictionary) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.resource_name = "wm%d %s" % [int(row.get("id", -1)), str(row.get("name", ""))]
+	m.roughness = 1.0
+	m.metallic_specular = 0.2
+	var col := Color.WHITE
+	if row.get("color") is String:
+		col = Color.html(row.color)
+	if bool(row.get("vertexColors", false)):
+		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = false
+	var ty := str(row.get("type", ""))
+	if ty == "MeshBasicMaterial" or ty == "ShaderMaterial":
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	match str(row.get("side", "front")):
+		"double": m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		"back": m.cull_mode = BaseMaterial3D.CULL_FRONT
+	var op := float(row.get("opacity", 1.0))
+	if bool(row.get("transparent", false)) and op < 0.999:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		col.a = op
+	if float(row.get("alphaTest", 0.0)) > 0.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = float(row.alphaTest)
+	m.albedo_color = col
+	if row.get("emissive") is String and row.emissive != "#000000":
+		m.emission_enabled = true
+		m.emission = Color.html(row.emissive)
+		m.emission_energy_multiplier = float(row.get("emissiveIntensity", 1.0))
+	if row.get("map") != null:
+		var tex := _texture(int(row.map))
+		if tex:
+			m.albedo_texture = tex
+			var tr: Dictionary = _tex_rows[int(row.map)]
+			var rp: Array = tr.get("repeat", [1, 1])
+			m.uv1_scale = Vector3(float(rp[0]), float(rp[1]), 1.0)
+			if bool(tr.get("nearest", false)):
+				m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	return m
+
+
+func _texture(id: int) -> Texture2D:
+	if _texs.has(id):
+		return _texs[id]
+	var t: Texture2D = null
+	if id >= 0 and id < _tex_rows.size() and _tex_rows[id].get("file") is String:
+		var path := DIR + str(_tex_rows[id].file)
+		if ResourceLoader.exists(path):
+			t = load(path)
+		elif FileAccess.file_exists(path):
+			var img := Image.load_from_file(path)
+			if img:
+				t = ImageTexture.create_from_image(img)
+	_texs[id] = t
+	return t
+
+
+# =================================================================================================================
+# instances (MultiMesh per chunk and proto part; the bake wrote the MultiMesh buffer layout)
+# =================================================================================================================
+
+## The meshes of an instance prototype: [[Mesh, material id, is foliage cards, texture id], ...].
+func _proto(id: String) -> Array:
+	if _proto_mesh.has(id):
+		return _proto_mesh[id]
+	var parts := []
+	var row: Dictionary = _protos.get(id, {})
+	var info := {} # mesh name -> [cards, texture id, season kind, autumn hue]
+	for pr in row.get("parts", []):
+		var sk := _season_of(id, pr)
+		info[str(pr.mesh)] = [bool(pr.get("card", false)), int(pr.map) if pr.get("map") != null else -1, sk[0], sk[1]]
+	var path := DIR + str(row.get("file", "protos/%s.glb" % id))
+	if ResourceLoader.exists(path):
+		var n: Node = (load(path) as PackedScene).instantiate()
+		var stack := [n]
+		while not stack.is_empty():
+			var c: Node = stack.pop_back()
+			if c is MeshInstance3D and (c as MeshInstance3D).mesh:
+				var mesh: Mesh = (c as MeshInstance3D).mesh
+				var mat_id := -1
+				var m := mesh.surface_get_material(0)
+				if m and m.resource_name.begins_with("wm"):
+					mat_id = int(m.resource_name.substr(2))
+				var inf: Array = info.get(String(c.name), [false, -1, "", 0.0])
+				if mat_id < 0 and String(c.name) != "part0":
+					if id in ["flora_log1", "flora_stump", "flora_logMoss"]:
+						mat_id = MOSS_TINT if String(c.name) == "part1" else FUNGUS_TINT
+					elif id == "flora_mushSmall1":
+						mat_id = FUNGUS_TINT
+				parts.append([mesh, mat_id, inf[0], inf[1], inf[2], inf[3]])
+			for cc in c.get_children():
+				stack.append(cc)
+		n.free()
+	_proto_mesh[id] = parts
+	return parts
+
+
+func _range_for(proto: String) -> float:
+	var row: Dictionary = _protos.get(proto, {})
+	match str(row.get("kind", "")):
+		"instanced":
+			return float(R["inst"])
+		"flora_detail":
+			return minf(float(R["plant"]), 140.0)
+	var def = row.get("def")
+	var kind := str(def.get("kind", "tree")) if def is Dictionary else "tree"
+	match kind:
+		"tree", "shroom":
+			return float(R["tree"])
+		"plant":
+			return float(R["plant"])
+	return float(R["rock"])
+
+
+## How the story seasons treat a prototype part (systems/look/seasons.gd; Look._world_flora): [kind, autumn hue].
+## Kinds: conifer (needle crowns: snow on top), broadleaf (crown cards: autumn colours, bare in winter), bush (cards:
+## dusted, thinned), trunk (stems, bare crowns: snow on top), fern, plant (flowers, reeds, crops: gone under snow),
+## rock (boulders, logs, walls: snow on top), "" (untouched). Hue 0 gold (birch, ginkgo) … 0.5 copper … 1 red (maple).
+func _season_of(proto_id: String, part: Dictionary) -> Array:
+	var id := proto_id.trim_suffix("_detail")
+	var row: Dictionary = _protos.get(id, _protos.get(proto_id, {}))
+	var crown := bool((part.get("rule", {}) if part.get("rule") is Dictionary else {}).get("crown", false))
+	var card := bool(part.get("card", false))
+	var hue := 0.0 if (id.contains("birch") or id.contains("ginkgo")) else 1.0 if id.contains("maple") else 0.5
+	if id.begins_with("im_siteTree_"):
+		return ["broadleaf" if card else "trunk", hue]
+	if id in ["flora_logMoss", "flora_log1", "flora_stump", "flora_fallen1"] and part.mesh == "part0":
+		return ["trunk", hue]
+	var def = row.get("def")
+	if str(row.get("kind", "")) != "flora" or not (def is Dictionary):
+		return ["", 0.0]
+	match str(def.get("kind", "")):
+		"tree":
+			if not crown:
+				return ["trunk", hue]
+			if str(def.get("far", "")) == "cone":
+				return ["conifer", hue]
+			return ["broadleaf", hue] if card else ["trunk", hue]
+		"plant":
+			if card:
+				return ["bush", hue]
+			return ["fern", hue] if id.contains("fern") else ["plant", hue]
+		"rock":
+			return ["rock", hue]
+	return ["", 0.0]
+
+
+## The material of an instanced part: the per-instance colour (MultiMesh colours) is part of the albedo, and foliage
+## cards turn to the camera (flora_card.gdshader). The factory gets the row with "instanced" and "card" set, and the
+## part's "season" kind and "season_hue" (_season_of: how the story seasons treat it, systems/look/seasons.gd).
+## cast: the block's shadow-gate kind (_cast_kind; render/cast_gate.gdshaderinc mv_cast_kind), a uniform of the
+## material so that no block takes a slot of the engine's instance-uniform buffer (4096 instances by default, which
+## the broom's view of the whole island used to exceed)
+func _inst_material(id: int, card: bool, map: int, season := "", hue := 0.0, cast := 0) -> Material:
+	cast = maxi(cast, 0)
+	var key := "i%d_%s_%d_%s_%d" % [id, card, map, season, cast]
+	if _mats.has(key):
+		return _mats[key]
+	var row: Dictionary = (_mat_rows[id] as Dictionary).duplicate() if id >= 0 and id < _mat_rows.size() else {}
+	if id == MOSS_TINT:
+		row["color"] = "#6e9f49"
+	elif id == FUNGUS_TINT:
+		row["color"] = "#ff9461"
+	row["instanced"] = true
+	row["card"] = card
+	if season != "":
+		row["season"] = season
+		row["season_hue"] = hue
+	if map >= 0:
+		row["map"] = map
+	var m: Material = material_factory.call(row) if material_factory.is_valid() else null
+	if m == null and card:
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://systems/world/flora_card.gdshader")
+		if row.get("color") is String:
+			sm.set_shader_parameter("albedo", Color.html(row.color))
+		if row.get("map") != null:
+			var tex := _texture(int(row.map))
+			if tex:
+				sm.set_shader_parameter("albedo_tex", tex)
+				sm.set_shader_parameter("has_tex", true)
+		if float(row.get("alphaTest", 0.0)) > 0.0:
+			sm.set_shader_parameter("alpha_cut", float(row.alphaTest))
+		m = sm
+	elif m == null:
+		m = (_placeholder(row) as StandardMaterial3D)
+		(m as StandardMaterial3D).vertex_color_use_as_albedo = true
+		(m as StandardMaterial3D).vertex_color_is_srgb = false
+		if map >= 0: # flora sprites (flowers, ferns): cut-out, both sides
+			(m as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			(m as StandardMaterial3D).alpha_scissor_threshold = 0.5
+			(m as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	if cast > 0 and m is ShaderMaterial and _has_uniform(m as ShaderMaterial, "mv_cast_kind"):
+		(m as ShaderMaterial).set_shader_parameter("mv_cast_kind", float(cast))
+	_mats[key] = m
+	return m
+
+
+static func _has_uniform(m: ShaderMaterial, uname: String) -> bool:
+	if m.shader == null:
+		return false
+	for u: Dictionary in m.shader.get_shader_uniform_list():
+		if str(u.get("name", "")) == uname:
+			return true
+	return false
+
+
+func _load_instances(key: String) -> void:
+	if _instances.has(key):
+		return
+	var fl := _use_flooded(key) and _fl_inst.has(key)
+	var row: Dictionary = _fl_inst[key] if fl else _inst.get(key, {})
+	if row.is_empty():
+		return
+	var file := DIR + ("flooded/" if fl else "") + "instances/" + str(row.file)
+	var bytes := FileAccess.get_file_as_bytes(file)
+	if bytes.is_empty():
+		return
+	var holder := Node3D.new()
+	holder.name = "inst_" + key
+	holder.set_meta("cast", true)
+	root.add_child(holder)
+	_instances[key] = holder
+	var box := AABB()
+	for b in row.blocks:
+		var count := int(b.count)
+		var off := int(b.offset)
+		var stride := int(b.stride)
+		var buf := bytes.slice(off, off + count * stride * 4).to_float32_array()
+		if _fix.has(key) or _fit.has(str(b.proto)) or (_mp and _mp.touches(key)):
+			buf = fix_block(key, str(b.proto), buf, stride)
+			count = buf.size() / stride
+			if count == 0:
+				continue
+		if key == "18_10" and not fl and stride == 20 and trim.GARDEN.has(str(b.proto)):
+			trim.orchard(str(b.proto), buf, height_at)
+			count = buf.size() / stride
+		# the places' site trees: their leaf tints, which the bake drops (Look.site_tree_tints → instance custom)
+		if str(b.proto).begins_with("im_siteTree_") and _look_cls and _look_cls.has_method("site_tree_tints"):
+			buf = _look_cls.site_tree_tints(buf, stride)
+		var vis := _range_for(str(b.proto))
+		var far: MultiMeshInstance3D = canopy.add(holder, _protos.get(str(b.proto), {}), buf, count, vis, float(R.cast_tree))
+		for part in _proto(str(b.proto)):
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.use_custom_data = true
+			mm.mesh = part[0]
+			mm.instance_count = count
+			mm.buffer = buf
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.name = str(b.proto)
+			# Logs, stumps and tiny mushrooms have vertex pigments but
+			# no web material id. The default GLB material loses those.
+			if int(part[1]) >= 0 or (b.get("kind", "") == "flora" and part[4] != ""):
+				var ck := _cast_kind(str(b.proto))
+				mmi.material_override = _inst_material(int(part[1]), bool(part[2]), int(part[3]), str(part[4]), float(part[5]), ck)
+				mmi.set_meta("wm", [int(part[1]), bool(part[2]), int(part[3]), str(part[4]), float(part[5]), ck])
+			if not _src_looks.is_empty():
+				mmi.set_meta("mesh", part[0])
+				_src_look(mmi)
+			_src_material(mmi)
+			mmi.visibility_range_end = vis
+			mmi.visibility_range_end_margin = vis * 0.08
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			holder.add_child(mmi)
+			if far:
+				mmi.visibility_parent = mmi.get_path_to(far)
+				mmi.visibility_range_end = far.visibility_range_begin + 54.0
+				mmi.visibility_range_end_margin = 0.0
+				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+			box = mmi.get_aabb() if box.size == Vector3.ZERO else box.merge(mmi.get_aabb())
+			_cast_block(mmi)
+			if stride == 20:
+				botany.index_block(key, str(b.proto), part, mmi, buf, _protos)
+			if _protos.get(str(b.proto), {}).has("source"):   # set_fade re-reads the baked block (never the GPU's copy)
+				mmi.set_meta("bake", [file, off, int(b.count) * stride * 4, key])
+				if not _fades.is_empty():
+					_fade_mmi(mmi)
+	# _cast_view's test box: every instance's 32 m flora chunk (cast_gate) lies within one chunk + pad of its origin
+	_cast_boxes[key] = box.grow(CAST_CHUNK + CAST_PAD)
+	_cast_at = Vector3.INF
+	_stats.inst_loads += 1
+
+
+func _drop_instances(key: String) -> void:
+	botany.drop(key)
+	var n = _instances.get(key)
+	_instances.erase(key)
+	_cast_boxes.erase(key)
+	_queue_inst.erase(key)
+	if n is Node3D:
+		n.queue_free()
+
+
+## Story hook (K5, the chapter-three flower sea): every instance of protos.json `source` drawn with material m instead
+## of its own (loaded chunks now, later chunks as they load); null gives them back their own. The material must keep the
+## look (ep3_flowersea.gd: the toon shader plus a vertex block), as only the motion is the caller's.
+func set_source_material(source: String, m: Material) -> void:
+	if m == null and not _src_mats.has(source):
+		return
+	if m == null:
+		_src_mats.erase(source)
+	else:
+		_src_mats[source] = m
+	for key in _instances:
+		var h = _instances[key]
+		if h is Node3D:
+			for c in h.get_children():
+				if c is MultiMeshInstance3D and str(_protos.get(String(c.name), {}).get("source", "")) == source:
+					if m == null:
+						c.material_override = _own_material(c)
+					else:
+						_src_material(c)
+
+
+func source_material(source: String) -> Material:
+	return _src_mats.get(source)
+
+
+## Look hook (the flower sea's heads, systems/look/flower_sea.gd): every instance of protos.json `source` drawn with
+## `mesh` and `m` as its own (loaded chunks now, later chunks as they load); `shadow` false: they cast none. The
+## instance buffers stay the bake's (set_fade still rewrites them); set_source_material still overrides the material on
+## top. A null mesh gives them back the baked mesh, material and shadow.
+func set_source_look(source: String, mesh: Mesh, m: Material = null, shadow := true) -> void:
+	if mesh == null and not _src_looks.has(source):
+		return
+	if mesh == null:
+		_src_looks.erase(source)
+	else:
+		_src_looks[source] = [mesh, m, shadow]
+	for key in _instances:
+		var h = _instances[key]
+		if h is Node3D:
+			for c in h.get_children():
+				if c is MultiMeshInstance3D and str(_protos.get(String(c.name), {}).get("source", "")) == source:
+					if not c.has_meta("mesh"):
+						c.set_meta("mesh", c.multimesh.mesh)
+					_src_look(c)
+					_src_material(c)
+
+
+func source_look(source: String) -> Array:
+	return _src_looks.get(source, [])
+
+
+## The source's look on one block (or the baked mesh back): mesh, shadow and its own material; _src_material follows.
+func _src_look(mmi: MultiMeshInstance3D) -> void:
+	var lk = _src_looks.get(str(_protos.get(String(mmi.name), {}).get("source", "")))
+	mmi.multimesh.mesh = lk[0] if lk != null else mmi.get_meta("mesh", mmi.multimesh.mesh)
+	_cast_block(mmi)
+	if lk != null or mmi.has_meta("wm"):
+		mmi.material_override = _own_material(mmi)
+
+
+## An instance block's own material: the source's look (set_source_look), else its "wm" row's instanced material, or
+## null when the bake gave it none.
+func _own_material(mmi: MultiMeshInstance3D) -> Material:
+	var lk = _src_looks.get(str(_protos.get(String(mmi.name), {}).get("source", "")))
+	if lk != null and lk[1] != null:
+		return lk[1]
+	if not mmi.has_meta("wm"):
+		return null
+	var w: Array = mmi.get_meta("wm")
+	var mat := _inst_material(int(w[0]), bool(w[1]), int(w[2]), str(w[3]), float(w[4]), int(w[5]) if w.size() > 5 else 0)
+	return botany.undercoat(mat, float(mmi.get_meta("botanical_reach", 0.0)))
+
+
+## Which instance blocks cast sun shadows: 1 trees (out to the tree reach), 2 rocks (the near reach), -1 never (plants:
+## web flora.js castShadow = kind !== 'plant'), 0 as before (site trees and props, the trial basin's shelves).
+func _cast_kind(proto: String) -> int:
+	if _cast_kinds.has(proto):
+		return _cast_kinds[proto]
+	var k := 0
+	var row: Dictionary = _protos.get(proto, {})
+	if str(row.get("kind", "")) == "flora":
+		var def = row.get("def")
+		match str(def.get("kind", "tree")) if def is Dictionary else "tree":
+			"tree", "shroom":
+				k = 1
+			"rock":
+				k = 2
+			"plant":
+				k = -1
+	_cast_kinds[proto] = k
+	return k
+
+
+## A block's sun-shadow casting: off for plants and for a source look without shadows (set_source_look); a tree or
+## rock block also while _cast_view finds its whole chunk out of reach or out of the view. Inside, the shader gate
+## (render/cast_gate.gdshaderinc) keeps the instances the web would pack.
+func _cast_block(mmi: MultiMeshInstance3D) -> void:
+	if String(mmi.name).begins_with("canopy_"):
+		return
+	var lk = _src_looks.get(str(_protos.get(String(mmi.name), {}).get("source", "")))
+	var k := _cast_kind(String(mmi.name))
+	var h := mmi.get_parent()
+	var on := (lk == null or bool(lk[2])) and (not cast_gate or (k >= 0 and (k == 0 or h == null or bool(h.get_meta("cast", true)))))
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Right before each draw, after every system moved the camera: the view the 3D viewport draws (systems/sky mirrors
+## the root's current camera into it at the same point; its size gives the aspect, the root window may be 1 x 1).
+func _cast_pre_draw() -> void:
+	if not ready_ok or not is_inside_tree():
+		return
+	var c := get_viewport().get_camera_3d()
+	if c == null:
+		return
+	var sk = G.sys("sky")
+	var v = sk.get("view") if sk else null
+	_cast_view(c, Vector2(v.size) if v is SubViewport else get_viewport().get_visible_rect().size)
+
+
+## The camera's view for render/cast_gate.gdshaderinc (globals mv_cast, mv_cast_planes, mv_cast_near), and after a
+## move of 1 m or a turn of 2 deg the tree / rock blocks whose whole chunk is out of reach or out of the view leave
+## the shadow pass (web flora.js packs only the chunks in view: what is behind the camera casts nothing).
+func _cast_view(c: Camera3D, sz: Vector2) -> void:
+	var far := float(R.get("cast_tree", -1.0)) if cast_gate else -1.0
+	var near := float(R.get("cast_rock", -1.0)) if cast_gate else -1.0
+	var t := c.global_transform
+	var p := t.origin
+	var fwd := -t.basis.z.normalized()
+	var rt := t.basis.x.normalized()
+	var up := t.basis.y.normalized()
+	var asp := sz.x / maxf(sz.y, 1.0)
+	var tv := tan(deg_to_rad(c.fov) * 0.5)
+	var th := tv * asp
+	if c.keep_aspect == Camera3D.KEEP_WIDTH:
+		th = tv
+		tv = th / asp
+	var pl := Projection(_cast_plane(rt + fwd * th, p), _cast_plane(fwd * th - rt, p), _cast_plane(fwd * tv - up, p),
+		_cast_plane(up + fwd * tv, p))
+	var np := Vector4(fwd.x, fwd.y, fwd.z, -fwd.dot(p) - c.near)
+	botany.follow(p, pl)
+	RenderingServer.global_shader_parameter_set("mv_cast", Vector4(p.x, p.z, far, near))
+	RenderingServer.global_shader_parameter_set("mv_cast_planes", pl)
+	RenderingServer.global_shader_parameter_set("mv_cast_near", np)
+	if p.distance_squared_to(_cast_at) < 1.0 and fwd.dot(_cast_fwd) > 0.9994:
+		return
+	_cast_at = p
+	_cast_fwd = fwd
+	for key in _cast_boxes:
+		var h = _instances.get(key)
+		if not (h is Node3D):
+			continue
+		var bx: AABB = _cast_boxes[key]
+		var on := far < 0.0 or (_cast_box_dist(bx, p) < far and not (_cast_box_out(bx, pl.x) or _cast_box_out(bx, pl.y)
+			or _cast_box_out(bx, pl.z) or _cast_box_out(bx, pl.w) or _cast_box_out(bx, np)))
+		if on != bool(h.get_meta("cast", true)):
+			h.set_meta("cast", on)
+			for m in h.get_children():
+				if m is MultiMeshInstance3D:
+					_cast_block(m)
+
+
+static func _cast_plane(n: Vector3, p: Vector3) -> Vector4:
+	var u := n.normalized()
+	return Vector4(u.x, u.y, u.z, -u.dot(p))
+
+
+## the xz distance from p to the box
+static func _cast_box_dist(b: AABB, p: Vector3) -> float:
+	var dx := maxf(maxf(b.position.x - p.x, p.x - b.end.x), 0.0)
+	var dz := maxf(maxf(b.position.z - p.z, p.z - b.end.z), 0.0)
+	return sqrt(dx * dx + dz * dz)
+
+
+## true = the box lies wholly on the outer side of the plane (inward normal xyz, w)
+static func _cast_box_out(b: AABB, q: Vector4) -> bool:
+	var x := b.end.x if q.x >= 0.0 else b.position.x
+	var y := b.end.y if q.y >= 0.0 else b.position.y
+	var z := b.end.z if q.z >= 0.0 else b.position.z
+	return q.x * x + q.y * y + q.z * z + q.w < 0.0
+
+
+func _src_material(mmi: MultiMeshInstance3D) -> void:
+	if _src_mats.is_empty():
+		return
+	var m = _src_mats.get(str(_protos.get(String(mmi.name), {}).get("source", "")))
+	if m != null:
+		mmi.material_override = m
+
+
+## Story hook (web flower-lands setFade, flowers_beats.gd): instances of protos.json `source` dulled / drooped by k per `how`, rewritten once per change and on chunk load.
+func set_fade(source: String, k: float, how: Dictionary = {}) -> void:
+	k = clampf(k, 0.0, 1.0)
+	if k <= 0.0 and not _fades.has(source):
+		return
+	_fades[source] = [k, how]
+	for key in _instances:
+		var h = _instances[key]
+		if h is Node3D:
+			for c in h.get_children():
+				if c is MultiMeshInstance3D and str(_protos.get(String(c.name), {}).get("source", "")) == source:
+					_fade_mmi(c)
+	if k <= 0.0:
+		_fades.erase(source)
+
+
+func fade_of(source: String) -> float:
+	return float(_fades[source][0]) if _fades.has(source) else 0.0
+
+
+func _fade_mmi(mmi: MultiMeshInstance3D) -> void:
+	var f = _fades.get(str(_protos.get(String(mmi.name), {}).get("source", "")))
+	var mm := mmi.multimesh
+	var src = mmi.get_meta("bake", null)
+	var k: float = f[0] if f != null else 0.0
+	if mm == null or not (src is Array) or (k <= 0.0 and float(mmi.get_meta("fade_k", 0.0)) <= 0.0):
+		return
+	var fa := FileAccess.open(str(src[0]), FileAccess.READ)
+	if fa == null:
+		return
+	fa.seek(int(src[1]))
+	var base := fa.get_buffer(int(src[2])).to_float32_array()
+	if src.size() > 3 and (_fix.has(str(src[3])) or _fit.has(String(mmi.name)) or (_mp and _mp.touches(str(src[3])))):
+		base = fix_block(str(src[3]), String(mmi.name), base, 20)
+	mmi.set_meta("fade_k", k)
+	if k <= 0.0 or base.size() < mm.instance_count * 20:
+		mm.buffer = base
+		return
+	var how: Dictionary = f[1]
+	var b := base
+	var grey: Color = how.get("grey", Color(0.37, 0.34, 0.28))
+	var mix: float = float(how.get("mix", 0.0)) * k
+	var dim: float = 1.0 - float(how.get("dim", 0.0)) * k
+	var droop: float = float(how.get("droop", 0.0)) * k
+	var shrink: float = 1.0 - float(how.get("shrink", 0.0)) * k
+	var sink: float = 1.0 - float(how.get("sink", 0.0)) * k
+	var tint: Color = how.get("tint", Color.WHITE) if k > float(how.get("tint_at", 0.5)) else Color.WHITE
+	var stem: bool = how.get("stem", false)
+	for i in mm.instance_count:
+		var o := i * 20   # row-major 3×4 transform, colour, custom (the bake's stride)
+		if stem:
+			for r in 3:
+				b[o + r * 4 + 1] *= sink   # the Y column: the stem's height
+		else:
+			var basis := Basis(Vector3(b[o], b[o + 4], b[o + 8]), Vector3(b[o + 1], b[o + 5], b[o + 9]), Vector3(b[o + 2], b[o + 6], b[o + 10]))
+			var side := Vector3(basis.x.x, 0.0, basis.x.z)
+			side = side.normalized() if side.length_squared() > 1e-8 else Vector3.RIGHT
+			basis = Basis(side, droop) * basis.scaled(Vector3.ONE * shrink) if droop != 0.0 else basis.scaled(Vector3.ONE * shrink)
+			for r in 3:
+				b[o + r * 4] = basis.x[r]
+				b[o + r * 4 + 1] = basis.y[r]
+				b[o + r * 4 + 2] = basis.z[r]
+			var gy := height_at(b[o + 3], b[o + 11])
+			b[o + 7] = gy + (b[o + 7] - gy) * sink
+		b[o + 12] = lerpf(b[o + 12], grey.r, mix) * dim * tint.r
+		b[o + 13] = lerpf(b[o + 13], grey.g, mix) * dim * tint.g
+		b[o + 14] = lerpf(b[o + 14], grey.b, mix) * dim * tint.b
+	mm.buffer = b
+
+
+# =================================================================================================================
+# colliders: one static body per chunk with the web's boxes / cylinders / walkable slabs (G.world.colliders + platforms)
+# =================================================================================================================
+
+func _load_colliders(key: String) -> void:
+	if _bodies.has(key):
+		return
+	var path := _col_path(key)
+	if path != "":
+		_build_colliders(key, JSON.parse_string(FileAccess.get_file_as_string(path)))
+
+
+func _col_path(key: String) -> String:
+	var fl := _use_flooded(key) and _fl_cols.has(key)
+	var row: Dictionary = _fl_cols[key] if fl else _cols.get(key, {})
+	return "" if row.is_empty() else DIR + ("flooded/" if fl else "") + "colliders/" + str(row.file)
+
+
+## Worker thread: read and parse one collider chunk; the body is built on the main thread.
+func _parse_cols_task(key: String, path: String, ver: int) -> void:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_mutex.lock()
+	_done_cols.append([key, ver, data])
+	_mutex.unlock()
+
+
+## One static body per chunk. The shapes go in before the body joins the space (Jolt rebuilds a body's compound
+## shape on every add while it is in a space: thousands of city boxes took over a second that way).
+func _build_colliders(key: String, data) -> void:
+	if not (data is Dictionary) or _bodies.has(key):
+		return
+	var body := PhysicsServer3D.body_create()
+	PhysicsServer3D.body_set_mode(body, PhysicsServer3D.BODY_MODE_STATIC)
+	for b in data.get("boxes", []) + data.get("plats", []):
+		var y0 := float(b[1])
+		var y1 := float(b[2])
+		var shape: RID
+		var xf: Transform3D
+		if float(b[5]) < 0.0: # disc slab
+			shape = PhysicsServer3D.cylinder_shape_create()
+			PhysicsServer3D.shape_set_data(shape, {"radius": float(b[4]), "height": y1 - y0})
+			xf = Transform3D(Basis(), Vector3(float(b[0]), (y0 + y1) * 0.5, float(b[3])))
+		else:
+			shape = PhysicsServer3D.box_shape_create()
+			PhysicsServer3D.shape_set_data(shape, Vector3(float(b[4]), (y1 - y0) * 0.5, float(b[5])))
+			xf = Transform3D(Basis(Vector3.UP, float(b[6])), Vector3(float(b[0]), (y0 + y1) * 0.5, float(b[3])))
+		PhysicsServer3D.body_add_shape(body, shape, xf)
+	for c in data.get("cyls", []):
+		if _fix.has(key) and _fix_drops_cyl(key, c):
+			continue
+		if _mp and _mp.touches(key) and c.size() > 5 and int(c[5]) == _flora_tag:
+			c = _mp.ground_cyl(c, self)
+			if c.is_empty():
+				continue
+		var y0 := float(c[1])
+		var y1 := float(c[2])
+		var shape := PhysicsServer3D.cylinder_shape_create()
+		PhysicsServer3D.shape_set_data(shape, {"radius": float(c[4]), "height": y1 - y0})
+		PhysicsServer3D.body_add_shape(body, shape, Transform3D(Basis(), Vector3(float(c[0]), (y0 + y1) * 0.5, float(c[3]))))
+	PhysicsServer3D.body_set_space(body, _space)
+	_bodies[key] = body
+	_stats.col_loads += 1
+
+
+func _drop_body(key: String) -> void:
+	_queue_col.erase(key)
+	if _bodies.has(key):
+		_free_body(_bodies[key])
+		_bodies.erase(key)
+
+
+# =================================================================================================================
+# water placeholder, fallback light, debug camera
+# =================================================================================================================
+
+func _make_water() -> void:
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(9000, 9000)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.16, 0.48, 0.62, 0.78)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.15
+	m.metallic_specular = 0.6
+	pm.material = m
+	water_node = MeshInstance3D.new()
+	water_node.name = "water_placeholder"
+	water_node.mesh = pm
+	water_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(water_node)
+
+
+func _make_fallback_light() -> void:
+	fallback_light = Node3D.new()
+	fallback_light.name = "world_fallback_light"
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52, -35, 0)
+	sun.light_energy = 1.1
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 400.0
+	fallback_light.add_child(sun)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.36, 0.56, 0.86)
+	sm.sky_horizon_color = Color(0.74, 0.84, 0.94)
+	sm.ground_horizon_color = Color(0.74, 0.84, 0.94)
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.9
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.74, 0.82, 0.92)
+	env.fog_density = 0.00018
+	env.fog_aerial_perspective = 0.4
+	var we := WorldEnvironment.new()
+	we.environment = env
+	fallback_light.add_child(we)
+	root.add_child(fallback_light)
+
+
+func _make_camera() -> void:
+	camera = Camera3D.new()
+	camera.name = "world_debug_camera"
+	camera.near = 0.2
+	camera.far = 7000.0
+	camera.fov = float(G.params.get("fov", "50"))
+	root.add_child(camera)
+	var spec := str(G.params.get("cam", ""))
+	var v := spec.split_floats(",")
+	if v.size() >= 6:
+		camera.look_at_from_position(Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]))
+	else:
+		var h := anchor("home")
+		if h == Vector3.INF:
+			h = Vector3.ZERO
+		camera.look_at_from_position(h + Vector3(0, 30, 60), h)
+	_yaw = camera.rotation.y
+	_pitch = camera.rotation.x
+	camera.current = true
+	G.camera = camera
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not _fly or camera == null:
+		return
+	if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
+		_look = (e as InputEventMouseButton).pressed
+	elif e is InputEventMouseMotion and _look:
+		var mm := e as InputEventMouseMotion
+		_yaw -= mm.relative.x * 0.004
+		_pitch = clampf(_pitch - mm.relative.y * 0.004, -1.5, 1.5)
+		camera.rotation = Vector3(_pitch, _yaw, 0)
+
+
+func _fly_move(dt: float) -> void:
+	var dir := Vector3.ZERO
+	if Input.is_key_pressed(KEY_W): dir -= camera.global_basis.z
+	if Input.is_key_pressed(KEY_S): dir += camera.global_basis.z
+	if Input.is_key_pressed(KEY_A): dir -= camera.global_basis.x
+	if Input.is_key_pressed(KEY_D): dir += camera.global_basis.x
+	if Input.is_key_pressed(KEY_E): dir += Vector3.UP
+	if Input.is_key_pressed(KEY_Q): dir -= Vector3.UP
+	if dir == Vector3.ZERO:
+		return
+	var speed := 40.0 * (6.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
+	camera.global_position += dir.normalized() * speed * dt
+
+
+## Quitting while chunks stream: finish every threaded load and worker task first (a load still running when the engine
+## shuts down aborts the process on exit).
+func _exit_tree() -> void:
+	botany.prepare(true)
+	G.off("water:bodies", _grass_clear_refresh)
+	if RenderingServer.frame_pre_draw.is_connected(_cast_pre_draw):
+		RenderingServer.frame_pre_draw.disconnect(_cast_pre_draw)
+	for path in _pending.keys():
+		ResourceLoader.load_threaded_get(path)
+	_pending.clear()
+	for ck in _col_tasks:
+		WorkerThreadPool.wait_for_task_completion(_col_tasks[ck])
+	for k in _tiles:
+		var t: Dictionary = _tiles[k]
+		if t.task >= 0:
+			WorkerThreadPool.wait_for_task_completion(t.task)
+		if t.body.is_valid():
+			_free_body(t.body)
+	for key in _bodies.keys():
+		_drop_body(key)

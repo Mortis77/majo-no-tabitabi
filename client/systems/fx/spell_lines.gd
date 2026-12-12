@@ -1,0 +1,285 @@
+extends RefCounted
+## Swept, ridged strokes and solid cut stones. Local +Y is the cast / surface normal.
+## Bake once per silhouette. No texture atlas, camera-facing planes or combat RNG.
+const Y := Vector3.UP
+var points := PackedVector3Array()
+var tints := PackedColorArray()
+var uv := PackedVector2Array()
+var index := PackedInt32Array()
+
+
+func _v(p: Vector3, along: float, side: float, dye: float, a := 1.0) -> void:
+	points.push_back(p)
+	uv.push_back(Vector2(along, side))
+	tints.push_back(Color(dye, 0.0, 0.0, a))
+
+
+func _rad(angle: float) -> Vector3:
+	return Vector3(cos(angle), 0.0, sin(angle))
+
+
+# The raised spine and two sloped faces catch light even when seen edge on.
+func _stroke(path: PackedVector3Array, w: float, dye: float, plane := Y, a := 1.0, closed := false) -> void:
+	var last := path.size() - 1
+	var cross := Vector3.ZERO
+	for i in path.size():
+		var s := float(i) / last
+		var d := (path[mini(i + 1, last)] - path[maxi(0, i - 1)]).normalized()
+		var side := plane.cross(d)
+		if side.length_squared() < 0.0001:
+			side = d.cross(Vector3.RIGHT if absf(d.x) < 0.9 else Y)
+		side = side.normalized()
+		if side.dot(cross) < 0.0:
+			side = -side
+		cross = side
+		var half_w: float = w if closed else (w * pow(maxf(0.0001, sin(s * PI)), 0.73))
+		var p := path[i]
+		var j := points.size()
+		_v(p - side * half_w, s, -1, dye, a)
+		_v(p + d.cross(side) * half_w * 0.5, s, 0, dye, a)
+		_v(p + side * half_w, s, 1, dye, a)
+		if i > 0:
+			index.append_array(PackedInt32Array([j-3,j,j-2, j-2,j,j+1, j-2,j+1,j-1, j-1,j+1,j+2]))
+
+
+func _arc(r: float, h: float, start: float, span: float, w: float, dye: float, rise := 0.0, drift := 0.0, tilt := 0.0, a := 1.0) -> void:
+	var path := PackedVector3Array()
+	var n := maxi(9, ceili(7.5 * absf(span)))
+	for i in n + 1:
+		var s := float(i) / n
+		var theta := start + span * s
+		path.push_back(_rad(theta) * (r + s * drift) + Y * (h + rise * s + sin(theta) * tilt))
+	_stroke(path, w, dye, Y, a, is_equal_approx(absf(span), TAU) and rise == 0 and drift == 0)
+
+
+func _gem(base: Vector3, tip: Vector3, w: float, dye: float, a := 1.0) -> void:
+	var axis := (tip - base).normalized()
+	var right := axis.cross(Y if absf(axis.y) < 0.98 else Vector3.RIGHT).normalized() * w
+	var mid := base.lerp(tip, 0.36)
+	for i in 5:
+		var j := points.size()
+		_v(base, 0, 0.8, dye, a)
+		_v(mid + right.rotated(axis, TAU * i / 5), 0.35, -1, dye, a)
+		_v(mid + right.rotated(axis, TAU * (i + 1) / 5), 0.35, 0.18, dye, a)
+		_v(tip, 1, 0, dye, a)
+		index.append_array(PackedInt32Array([j,j+1,j+2,j+2,j+1,j+3]))
+
+
+func _star(n: int, r: float, w: float, h := 0.0, phase := 0.0) -> void:
+	for i in n:
+		var d := _rad(TAU * i / n + phase)
+		var c := h * Y
+		_gem(c - d * 0.03, c + d * r * (1.0 if i % 2 == 0 else 0.5), w * (1.0 if i % 2 == 0 else 0.53), i % 2)
+
+
+# Airborne paper swallow. The facets use actual pigment here, with a separate
+# material from the animated strokes. The long vanes trail the direction of travel.
+func swallow() -> ArrayMesh:
+	var tip := Y * 0.4
+	var keel := Vector3(0, -0.21, -0.084)
+	var ridge := Vector3(0, 0.02, 0.077)
+	for side in [-1.0, 1.0]:
+		var wing := Vector3(0.37 * side, -0.34, 0.09)
+		var fold := Vector3(0.155 * side, -0.17, 0.0)
+		var tail := Vector3(0.122 * side, -0.54, -0.036)
+		_facet(tip, ridge, fold, Color("fff7ce"))
+		_facet(tip, fold, wing, Color("f49331") if side < 0 else Color("44c5cf"))
+		_facet(tip, keel, fold, Color("fff1af"))
+		_facet(keel, fold, tail, Color("ef7731"))
+		_facet(fold, ridge, tail, Color("fffde4"))
+		_facet(tip, wing, wing + Vector3(-0.045 * side, -0.055, 0.009), Color("fffde7"))
+	return _finish()
+
+
+func _facet(p: Vector3, q: Vector3, r: Vector3, c: Color) -> void:
+	var j := points.size()
+	points.append_array(PackedVector3Array([p,q,r]))
+	tints.append_array(PackedColorArray([c,c,c]))
+	index.append_array(PackedInt32Array([j,j+1,j+2]))
+
+
+func _finish() -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_COLOR] = tints
+	if uv.size() > 0:
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func bake(kind: String) -> ArrayMesh:
+	match kind:
+		"flick", "return", "seal":
+			# Alternating handwriting. A third beat closes on the four winds.
+			var rev := -1.0 if kind == "return" else 1.0
+			var n := 4 if kind == "seal" else 2
+			for i in n:
+				var a := TAU * i / n - 1.35 * rev
+				_arc(0.21, -0.11, a, rev * (1.9 if n == 4 else 3.26), 0.082, i % 2, 0.51, 0.72, 0.14)
+				_arc(0.33, 0.0, a, rev * 2.22, 0.014, 0, 0.29, 0.66, 0.1)
+			_star(8 if n == 4 else 4, 0.51, 0.041, 0.1, 0.36 * rev)
+		"quill":
+			_star(8, 1.06, 0.063, 0.075, 0.32)
+			for i in 8:
+				var d := _rad(i * TAU / 8.0)
+				_gem(d * 0.48, d * (0.97 + 0.24 * sin(i * 16.0)) + Y * (0.11 + 0.37 * (i % 3)), 0.025, i % 2)
+			_arc(0.57, 0.04, 0.2, 4.82, 0.036, 1, 0.17, 0.16)
+		"fire", "inferno":
+			var n := 9 if kind == "inferno" else 5
+			for i in n:
+				var path := PackedVector3Array()
+				var a := i * TAU / n
+				var high := 0.87 + 0.35 * sin(i * 14.6)
+				for j in 21:
+					var s := j / 20.0
+					var reach := 0.13 + sin(PI * pow(s, 0.84)) * 0.61 + 0.13 * sin(s * 7.1 + i)
+					path.push_back(_rad(a + s * 1.92) * reach + Y * (0.02 + s * high))
+				_stroke(path, 0.108, i % 2, _rad(a + 1.1))
+				_gem(_rad(a) * 0.74 + Y * 0.28, _rad(a+0.23) * 0.95 + Y * high * 0.91, 0.041, 1)
+			_arc(0.93, 0.07, 0, 5.65, 0.043, 0, 0.19, -0.35)
+		"water":
+			for i in 9:
+				var a := TAU * i / 9
+				var h := 0.51 + 0.24 * cos(i * 13.7)
+				var path := PackedVector3Array()
+				for j in 19:
+					var s := j / 18.0
+					path.push_back(_rad(a + s * 0.68) * (0.07 + 0.96 * s) + Y * (0.07 + sin(s * PI * 0.89) * h))
+				_stroke(path, 0.058, i % 2, _rad(a + 1.92))
+				_gem(path[11] + Y * 0.1, path[11] + Y * 0.24, 0.047, 1)
+			_arc(0.86, 0.045, 0.0, TAU, 0.029, 1)
+		"rain":
+			for i in 47:
+				var d := _rad(i * 2.4) * sqrt((i + 1) / 48.0)
+				var p := d + Y * (0.28 + 0.26 * cos(i * 23.45))
+				_gem(p + Y * 0.21, p, 0.006, i % 2)
+			for i in 3:
+				_arc(0.66, 0.5, i * TAU / 3, 1.88, 0.014, 1, 0.12, 0.22)
+		"ice", "winter":
+			for i in 6:
+				var a := TAU * i / 6.0
+				var d := _rad(a)
+				var h := 0.64 + 0.26 * (i % 2)
+				_gem(d * 0.09, d * 0.81 + Y * h, 0.111, i % 2)
+				for s in [-1,1]:
+					_gem(d * 0.39 + Y * 0.36, d * 0.52 + _rad(a + s * 1.57) * 0.21 + Y * 0.68, 0.039, 1)
+				if kind == "winter":
+					_gem(d * 0.41, d * 1.12 + Y * 0.3, 0.055, 0)
+					_stroke(PackedVector3Array([d * 0.91 + Y * 0.12, _rad(a+PI/6) * 0.57 + Y * 0.22, _rad(a+PI/3) * 0.91 + Y * 0.12]), 0.027, 1)
+		"wind":
+			for i in 3:
+				var a := i * 2.11
+				_arc(0.38, 0, a, 3.15, 0.084, i % 2, 0.87, 0.64, 0.14)
+				_arc(0.41, 0.08, a+0.18, 3.27, 0.017, 1, 0.68, 0.77, 0.15)
+		"vortex":
+			for i in 4:
+				_arc(0.24, 0, i*PI/2, 8.3, 0.06, i % 2, 1.81, 0.76, 0.12)
+				_arc(0.46, 0.12, i*PI/2, 6.67, 0.017, 1, 1.09, 0.54, 0.07)
+		"bolt":
+			for i in 7:
+				var a := TAU * i / 7.0
+				var path := PackedVector3Array()
+				for j in 10:
+					var s := j / 9.0
+					var k := sin(75.3 * i + 1.97 * j)
+					path.push_back(_rad(a + 0.27 * k) * s + Y * (0.16 + 0.1*k + 0.6 * pow(1.0-s, 5.0)))
+				_stroke(path, 0.049, i % 2)
+				_stroke(PackedVector3Array([path[4], path[4] + Y * 0.17, _rad(a - 0.3) * 0.71 + Y * 0.59]), 0.025, 1, _rad(a))
+		"basalt", "fall":
+			var meteor := kind == "fall"
+			for i in 8:
+				var a := i * PI / 4
+				var d := _rad(a)
+				var h := 0.21 + 0.24 * (i % 2)
+				_gem(d * 0.23, d * (1.04 if meteor else 0.72) + Y * h, 0.083, 0)
+				var p := _rad(a + PI/8)
+				var q := _rad(a + PI/4)
+				_stroke(PackedVector3Array([d * 0.6, p * 0.8 + Y * h, q * 0.6]), 0.04, 1, p)
+				if meteor:
+					_gem(p * 0.48 + Y * 0.24, p * 0.84 + Y * (0.74 + 0.18 * cos(i * 14.0)), 0.036, 1)
+		"sun", "eclipse":
+			var eclipse := kind == "eclipse"
+			for i in 12:
+				var a := i * PI / 6
+				var d := _rad(a)
+				var p := PackedVector3Array()
+				for j in 25:
+					var s := j / 24.0
+					var r := 0.23 + 0.74 * sin(s * PI)
+					p.push_back(_rad(a + 0.19 * sin(s * TAU)) * r + Y * (0.06 + (r*r) * (0.17 + 0.21 * (i % 2))))
+				_stroke(p, 0.025 if eclipse else 0.04, i % 2)
+				_gem(d * 0.74 + Y * 0.15, d + Y * (0.63 if eclipse else 0.4), 0.031, 1)
+			_arc(0.57, 0.15, 0, TAU, 0.02, 1)
+			if eclipse:
+				for k in 3:
+					_arc(0.9, 0.76, k*TAU/3, TAU*0.91, 0.021, k%2, 0, 0, (k-1) * 0.55)
+		"lantern":
+			_arc(2.08,0,0,TAU,0.065,1,0,0,0.66)
+			_arc(1.69,0,0,TAU,0.047,0,0,0,-1.18)
+			for i in 8:
+				var a := TAU*i/8
+				var p := _rad(a)*2.08 + Y*sin(a)*0.66
+				_gem(p - Y*0.43, p + Y*0.44, 0.16, i%2)
+			for s in [1.0,-1.0]:
+				_gem(Y*s*1.18, Y*s*3.04, 0.44, 0)
+		"moon", "orrery", "rewind":
+			var large := kind != "moon"
+			_arc(0.91, 0.13, 0.42, 5.19, 0.092 if not large else 0.026, 0, 0.02, 0, 0.18)
+			_arc(0.66, 0.16, 2.84, 5.56, 0.051 if not large else 0.014, 1, 0.09, 0, -0.26)
+			if large:
+				for i in 24:
+					var d := _rad(TAU * i / 24)
+					_gem(d * 0.77 + Y * 0.12, d + Y * (0.35 if i % 3 == 0 else 0.16), 0.025 if i%3 == 0 else 0.014, i%2)
+				_arc(0.8, 0.36, 0.0, TAU, 0.018, 1, 0, 0, 0.44)
+			else:
+				_star(4, 0.31, 0.048, 0.19)
+		"guard":
+			_arc(0.95, 0, 0, TAU, 0.016, 0)
+			for i in 6:
+				var a := TAU * i / 6
+				var p := _rad(a)
+				var q := _rad(a + PI/3)
+				var d := _rad(a + PI/6)
+				_stroke(PackedVector3Array([p, d * 0.72 + Y * 0.17, q]), 0.035, 1)
+				_stroke(PackedVector3Array([p, d * 0.36 + Y * 0.23, q]), 0.019, 0, Y, 0.8)
+				_gem(p * 0.78, p * 1.08, 0.049, 1)
+			_star(8, 0.32, 0.031, 0.25)
+		"cranes":
+			for i in 2:
+				var a := PI * i
+				_arc(0.16, 0, a, 2.12, 0.044, 0, 1.23, 0.77)
+				var d := _rad(a + 2.12)
+				for side in [-1, 1]:
+					var p := d * 0.9 + Y * 1.22
+					var wing: Vector3 = _rad(a + 2.12 + 0.39 * side) * 0.96 + Y * 1.49
+					_stroke(PackedVector3Array([p, p.lerp(wing,0.52) - d * 0.17, wing]), 0.075, 1)
+		"wings":
+			for sign_x in [-1.0,1.0]:
+				for i in 4:
+					var path := PackedVector3Array()
+					for j in 19:
+						var t := j / 18.0
+						var x := (0.19 + 0.96*t) * (1.0 - i*0.12)
+						var z := (0.09 + i*0.09 - 0.46*t*t)
+						path.push_back(Vector3(x * sign_x,-0.77*t,z))
+					_stroke(path,0.048 - i*0.007,i%2,Vector3.FORWARD)
+		"knot":
+			for side in [-1.0,1.0]:
+				var path := PackedVector3Array()
+				for j in 53:
+					var t := j/52.0 * TAU
+					path.push_back(Vector3(cos(t), 0.49*sin(t)+t*0.033, sin(2.0*t)*0.51*side))
+				_stroke(path,0.04,1 if side>0 else 0)
+			_star(4,0.46,0.056,0.15)
+		"cross":
+			for i in 4:
+				var a := TAU * i / 4
+				_arc(0.19, 0, a, 3.78, 0.066, i % 2, 0.69, 0.76, 0.26)
+				_gem(_rad(a)*0.21, _rad(a)*1.08 + Y*0.19, 0.052, i % 2)
+		_:
+			return null
+	return _finish()

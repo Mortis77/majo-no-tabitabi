@@ -1,0 +1,122 @@
+// Opaque relief. One draw per visible site, independent of the number of
+// boards, petals and fittings. UV.x selects a finish, UV.y its local phase.
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
+#include "res://render/look.gdshaderinc"
+
+#include "res://render/country_rock.gdshaderinc"
+uniform float local_hour = 12.0;
+varying vec3 pigment;
+varying vec3 world_pos;
+varying float stone;
+varying float lit_glass;
+varying float steel;
+
+void vertex() {
+	vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float t = mv_wind.w;
+	float kind = round(UV.x);
+	pigment = COLOR.rgb;
+	world_pos = p;
+	stone = step(6.5, kind) * (1.0 - step(7.5, kind));
+	lit_glass = 0.0;
+	steel = 0.0;
+	if (kind == 1.0) {
+		// Sewn edge is fixed. The tabs, hems and studs share this function.
+		float wave = sin(3.1 * t + p.y * 1.36 + p.x * 0.84) + 0.43 * sin(4.5 * t + p.y * 2.95 + p.z);
+		VERTEX.z += UV.y * (0.32 + mv_wind.z * 0.34) * wave;
+		VERTEX.x += UV.y * 0.44 * sin(1.7 * t + p.y);
+		pigment *= 0.95 + 0.12 * wave;
+	} else if (kind == 2.0) {
+		lit_glass = (0.12 + 1.95 * mv_sky.x + 0.45 * mv_sky.y) * (0.95 + 0.05 * sin(t * 3.4 + p.x));
+	} else if (kind == 3.0) {
+		float drop = sin(t * 6.0 - UV.y * 27.0);
+		pigment *= 0.79 + 0.2 * drop;
+		lit_glass = (0.07 + 0.27 * smoothstep(0.52, 0.88, drop)) * (1.0 - 0.65 * mv_sky.x);
+		steel = 0.72;
+	} else if (kind == 4.0) {
+		steel = 0.6;
+	} else if (kind == 5.0) {
+		float winter = mv_season_at(p.xz).x * mv_season.x;
+		pigment = mix(pigment, MV_SNOW, winter * 0.85);
+		VERTEX.xz += mv_wind.xy * UV.y * 0.07 * sin(t * 2.2 + p.x + 2.0 * p.y) * mv_wind.z;
+	} else if (kind == 16.0) {
+		float open = smoothstep(6.25, 6.45, local_hour) * (1.0 - smoothstep(20.25, 20.45, local_hour));
+		VERTEX.y = mix(VERTEX.y, 2.51 + 0.022 * VERTEX.y, open);
+	} else if (kind == 14.0 || kind == 15.0) {
+		float angle = 6.2831853 * local_hour / (kind == 14.0 ? 1.0 : 12.0);
+		mat2 turn = mat2(vec2(cos(angle), -sin(angle)), vec2(sin(angle), cos(angle)));
+		VERTEX.xy = turn * VERTEX.xy;
+		NORMAL.xy = turn * NORMAL.xy;
+		steel = 0.5;
+	} else if (kind == 10.0) {
+		// One light per room. Neighbours finish the day at different times.
+		float shift = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(3.1, 8.2)) + UV.y) * 173.23);
+		float light_on = smoothstep(0.13, 0.46, mv_sky.x + mv_sky.y * 0.43 - 0.27 * shift)
+			* smoothstep(0.16, 0.24, shift);
+		pigment = mix(pigment, vec3(1.0, 0.54 + shift * 0.18, 0.19), light_on);
+		lit_glass = light_on * (0.57 + shift * 0.58);
+		steel = 0.72;
+	} else if (kind >= 11.0 && kind <= 13.0) {
+		stone = kind - 8.0;
+	} else if (kind == 9.0) {
+		stone = 2.0;
+	} else if (kind == 8.0) {
+		// A single phase for the whole seed. Follow the breeze by day,
+		// pulse in pockets under trees and over the pond at dusk.
+		float phase = UV.y;
+		float pulse = smoothstep(-0.37, 0.93, sin(t * 1.73 + phase));
+		VERTEX.xz += vec2(0.61 * sin(t * 0.5 + phase), 0.58 * cos(t * 0.77 + phase * 2.1));
+		VERTEX.y += 0.29 * sin(t * 1.12 + phase);
+		lit_glass = 0.23 + (mv_sky.x + mv_sky.y * 0.42) * (0.74 + 4.52 * pulse);
+		pigment = mix(pigment, vec3(0.73, 1.0, 0.34), mv_sky.x);
+	} else if (kind == 6.0) {
+		float turn = max(0.0, cos(UV.y - t * 1.23));
+		lit_glass = (0.08 + 4.0 * pow(turn, 7.0)) * (0.2 + mv_sky.y + mv_sky.x);
+	}
+}
+
+void fragment() {
+	ALBEDO = pigment;
+	if (stone > 2.5) {
+		// Staggered limestone courses, pavers and pantiles. Filter joints
+		// by their screen footprint before they collapse to sub-pixel lines.
+		vec3 n = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+		vec2 plane = abs(n.x) > abs(n.z) ? world_pos.zy : world_pos.xy;
+		vec2 q = stone < 3.5 ? world_pos.xz * vec2(1.14, 2.0) : plane * vec2(0.82, 1.93);
+		bool roof = stone > 3.5 && stone < 4.5;
+		if (roof) q *= vec2(3.6, 1.61);
+		vec2 aa = max(vec2(0.004), fwidth(q));
+		q.x += mod(floor(q.y), 2.0) * (roof ? 0.0 : 0.5);
+		vec2 ed = abs(fract(q) - 0.5);
+		vec2 seam = smoothstep(vec2(0.474) - aa * 0.5, vec2(0.494) + aa * 0.5, ed);
+		float tint = fract(52.982 * fract(dot(floor(q), vec2(0.06711, 0.00584))));
+		float relief = roof ? 0.065 * cos(6.283 * q.x) - 0.28 * seam.y : -0.23 * max(seam.x, seam.y);
+		ALBEDO *= 1.0 + (relief + 0.14 * (tint - 0.5)) * (1.0 - smoothstep(0.22, 0.82, max(aa.x, aa.y)));
+	} else if (stone > 1.5) {
+		float run = world_pos.x - world_pos.z;
+		float bark = 1.4 * world_pos.y + 0.71 * (world_pos.x + world_pos.z);
+		float groove = 16.0 * bark + 0.74 * sin(run * 2.1 + bark) + 0.34 * sin(run * 3.7);
+		float split = smoothstep(0.43, 0.81, sin(groove) * sin(0.57 * groove + 0.38 * run));
+		ALBEDO *= mix(1.0, 0.63 + 0.21 * sin(0.37 * groove) - 0.26 * split, 1.0 - smoothstep(10.0, 32.0, length(VERTEX)));
+	} else if (stone > 0.5) {
+		ALBEDO = country_rock(world_pos, normalize(mat3(INV_VIEW_MATRIX) * NORMAL), length(VERTEX), pigment);
+	}
+	EMISSION = pigment * lit_glass;
+	ROUGHNESS = 0.83;
+	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+}
+
+void light() {
+	if (LIGHT_IS_DIRECTIONAL) {
+		float front = dot(NORMAL, LIGHT);
+		float key = smoothstep(-0.15, 0.18, front);
+		float band = 0.09 + 0.42 * key + 0.49 * smoothstep(0.36, 0.95, front);
+		vec3 n = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+		DIFFUSE_LIGHT += (mv_ambient_at(n, key * ATTENUATION, 0.95, world_pos, INV_VIEW_MATRIX[3].xyz) + LIGHT_COLOR * band * ATTENUATION) / PI;
+		float hl = smoothstep(0.925, 0.993, max(0.0, dot(NORMAL, normalize(VIEW + LIGHT))));
+		SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * steel * hl / PI;
+	} else {
+		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * max(0.0, dot(NORMAL, LIGHT)) / PI;
+	}
+}

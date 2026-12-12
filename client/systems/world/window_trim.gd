@@ -1,0 +1,164 @@
+extends RefCounted
+## Dress the existing pane faces. Shared geometry in window-local metres,
+## one MultiMesh per static batch. No blockers on the climbing layer.
+const INDEX := "res://data/window_trim.json"
+var street := preload("res://systems/world/street.gd").new()
+# Outer gardens behind the nine buildings. The existing tree and hedge
+# buffers provide the same foliage tint, wind, seasons and distant models.
+const GARDEN := {
+	"flora_broad2": [[2209,18,0.88], [2226,12,1.05], [2245,20,0.93], [2257,59,0.88],
+		[2201,74,0.85], [2216,82,1.02], [2245,78,0.92]],
+	"flora_broad3": [[2247,11,1.09], [2257,34,0.91], [2195,75,0.99], [2204,12,0.81]],
+	"flora_bushBerry": [[2226,25,1.78], [2227.2,25.1,1.18], [2228.4,25.7,1.42],
+		[2209,20,1.28], [2210.2,19,1.24], [2244,33.9,1.51], [2246,34.3,1.57], [2203,72,1.6]],
+	"flora_bush3": [[2226,23,1.52], [2226,21.5,1.95], [2226,20,1.81], [2226,18.6,1.7],
+		[2248,33.5,1.24], [2249,32.6,1.51], [2197,72.3,1.6], [2198.5,72.2,1.83],
+		[2200,72,1.58], [2217.3,80.7,1.46], [2207.6,18.2,1.4]]
+}
+var _rows: Dictionary = {}
+var _patterns := {}
+var _mesh: ArrayMesh
+var _material: Material
+var _box := BoxMesh.new()
+var _verts: PackedVector3Array
+var _normals: PackedVector3Array
+var _indices: PackedInt32Array
+
+
+func _init() -> void:
+	if FileAccess.file_exists(INDEX):
+		var rows = JSON.parse_string(FileAccess.get_file_as_string(INDEX))
+		if rows is Dictionary:
+			_rows = rows
+
+
+func orchard(id: String, buf: PackedFloat32Array, height: Callable) -> void:
+	for p in GARDEN.get(id, []):
+		var a: float = p[0] * 12.83 + p[1] * 0.86
+		var c: float = cos(a) * p[2]
+		var s: float = sin(a) * p[2]
+		var hue := 0.5 + 0.5 * sin(a * 1.9)
+		var y: float = height.call(p[0], p[1])
+		buf.append_array(PackedFloat32Array([c,0,s,p[0], 0,p[2],0,y - 0.11, -s,0,c,p[1],
+			0.13 + 0.22 * hue, 0.36 + 0.14 * hue, 0.113, 0, 1,1,1,0]))
+
+
+func _bar(st: SurfaceTool, at: Vector3, size: Vector3, col: Color, roll := 0.0) -> void:
+	var basis := Basis(Vector3.BACK, roll)
+	var color := col.srgb_to_linear()
+	for i in _indices:
+		st.set_normal(basis * _normals[i])
+		st.set_color(color)
+		st.add_vertex(at + basis * (_verts[i] * size))
+
+
+func _build() -> ArrayMesh:
+	_box.size = Vector3.ONE
+	var data := _box.get_mesh_arrays()
+	_verts = data[Mesh.ARRAY_VERTEX]
+	_normals = data[Mesh.ARRAY_NORMAL]
+	_indices = data[Mesh.ARRAY_INDEX]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stone := Color("efd6af")
+	var wood := Color("643f38")
+	var brass := Color("efad55")
+	var teal := Color("347577")
+	# Projecting stepped sill, two corbels and a drip strip. A quiet
+	# keystone arch echoes the diamond in the travelling witch's brooch.
+	_bar(st, Vector3(0, -0.544, 0.073), Vector3(1.19, 0.065, 0.25), stone)
+	_bar(st, Vector3(0, -0.583, 0.072), Vector3(1.09, 0.025, 0.196), wood)
+	_bar(st, Vector3(0, 0.546, 0.094), Vector3(1.22, 0.064, 0.21), wood)
+	_bar(st, Vector3(0, 0.582, 0.098), Vector3(1.28, 0.025, 0.24), stone)
+	_bar(st, Vector3(0, 0.539, 0.204), Vector3(1.16, 0.013, 0.015), brass)
+	for side in [-1.0, 1.0]:
+		var s: float = side
+		_bar(st, Vector3(s * 0.42, -0.632, 0.052), Vector3(0.097, 0.107, 0.14), stone)
+		_bar(st, Vector3(s * 0.42, -0.696, 0.048), Vector3(0.073, 0.028, 0.106), wood)
+		_bar(st, Vector3(s * 0.535, 0, 0.046), Vector3(0.038, 1.02, 0.09), stone)
+		_bar(st, Vector3(s * 0.405, 0.428, 0.068), Vector3(0.238, 0.024, 0.032), wood, -s * 0.67)
+		_bar(st, Vector3(s * 0.53, 0.453, 0.093), Vector3(0.055, 0.057, 0.04), brass)
+		_bar(st, Vector3(s * 0.245, 0.623, 0.083), Vector3(0.52, 0.036, 0.115), teal, -s * 0.22)
+	_bar(st, Vector3(0, 0.578, 0.212), Vector3(0.116, 0.116, 0.053), brass, PI * 0.25)
+	_bar(st, Vector3(0, 0.578, 0.246), Vector3(0.068, 0.068, 0.023), teal, PI * 0.25)
+	st.index()
+	return st.commit()
+
+
+static func frame(a: Array) -> Transform3D:
+	var rot := Basis(Vector3.UP, a[3]).scaled_local(Vector3(a[4], a[5], 1))
+	return Transform3D(rot, Vector3(a[0], a[1], a[2]))
+
+
+func attach(n: Node3D, chunk: Dictionary, factory: Callable, relief: Material = null) -> void:
+	var row: Dictionary = _rows.get(chunk.get("key", ""), {})
+	if row.is_empty() or row.hash != chunk.get("hash") or not factory.is_valid():
+		return
+	var local := n.get_node_or_null("chunk_" + str(chunk.key)) as Node3D
+	if not local:
+		return
+	if _mesh == null:
+		_mesh = _build()
+		_material = factory.call({"type": "MeshToonMaterial", "name": "window_joinery", "vertexColors": true,
+			"userData": {"surface": "wood"}})
+	if _material == null:
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _mesh
+	mm.instance_count = row.panes.size()
+	for i in row.panes.size():
+		var a: Array = row.panes[i]
+		mm.set_instance_transform(i, frame(a))
+		var tone := 0.5 + 0.5 * sin(float(a[0]) * 2.4 + float(a[2]) * 1.7)
+		mm.set_instance_color(i, Color(0.81 + 0.19 * tone, 0.86 + 0.11 * tone, 1.0 - 0.22 * tone))
+	var inst := MultiMeshInstance3D.new()
+	inst.name = "WindowTrim"
+	inst.multimesh = mm
+	inst.material_override = _material
+	inst.visibility_range_end = 210.0 + 0.5 * mm.get_aabb().size.length()
+	inst.visibility_range_end_margin = 18.0
+	inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	local.add_child(inst)
+
+	if G.quality.get("name") != "low":
+		_gardens(local, row.panes, chunk.key)
+		if relief:
+			street.attach(local, chunk.key, row.panes, relief)
+
+
+func _gardens(local: Node3D, panes: Array, key: String) -> void:
+	var groups := [[], []]
+	var floor_y := 50.0 if key == "5_11" else (19.0 if key == "18_10" else 30.0)
+	for a in panes:
+		var height: float = a[1] - floor_y
+		if height < 1.12 or height > 12.5:
+			continue
+		var seed := 0.5 + 0.5 * sin(a[0] * 2.6 + a[1] * 0.89 + a[2] * 1.3)
+		if seed < 0.32:
+			groups[0].append(frame(a))
+		elif seed > 0.79 and height < 2.45 and height + a[5] * 0.17 > 2.01:
+			groups[1].append(frame(a))
+	for k in 2:
+		var count: int = groups[k].size()
+		if not count:
+			continue
+		if not _patterns.has(k):
+			var kit = preload("res://systems/world/atelier_mesh.gd").new()
+			_patterns[k] = kit.window_piece(k == 1)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _patterns[k]
+		mm.instance_count = count
+		for i in count:
+			mm.set_instance_transform(i, groups[k][i])
+		var node := MultiMeshInstance3D.new()
+		node.name = "StripedShades" if k else "WindowGardens"
+		node.multimesh = mm
+		node.material_override = _material
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visibility_range_end = 96.0 + 0.5 * mm.get_aabb().size.length()
+		node.visibility_range_end_margin = 14.0
+		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		local.add_child(node)

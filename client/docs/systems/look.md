@@ -1,0 +1,974 @@
+# Look: shading, sky, water, post, quality tiers
+
+Round 1 ports the web edition's (2.1.0) soft painterly cel look to Godot 4.7 Forward+. The numbers come from the web
+sources named in each file's header: `celmat.js`, `veilhook.js`, `atmo.js`, `world/sky.js`, `skydome.js`,
+`cloudVolume.js`, `cloud-field.js`, `post.js`, `flora/grass.js`, `water/glsl.js`, `journey-weather.js`, `veil.js`.
+
+## How it fits together
+
+- **Lighting lives in the shaders.** The environment's ambient light is black and its reflections are off. Every
+  look shader computes the web's full ambient (hemisphere, fill, shadow tint, ground bounce) in `light()` for the
+  directional light, through `render/look.gdshaderinc` (`mv_ambient`). The sun light stays in the scene at night with
+  energy 0 so that pass still runs. Sun energy = web intensity / π, so `LIGHT_COLOR` equals three's
+  `directLight.color`. A Light3D colour (and the environment's fog colour) is sRGB to Godot, which converts it to
+  linear itself: the sky writes `linear_to_srgb()` of its linear colours there (before round 7 the key came out warmer
+  and more saturated, 1.08 / .90 / .75 read as 1.18 / .78 / .52). The sun's shadow blur is .75: at 1.5 the soft
+  kernel reached past the near cascade's depth under her hat brim and dotted her face and hair with light. No PCSS
+  (`light_angular_distance` 0, round 9): at .6° the penumbra search under an occluder 10+ m up (the arcade roofs, the
+  City of Magic's tall houses) let ~65 % of the sun into the shade (market paving 138 vs the web's 25, both 180 lit).
+  Baked flora casts as the web's packing does (round 11, `render/cast_gate.gdshaderinc`, docs/systems/world.md): trees
+  in view to 170 m, rocks to 52 m (high), plants never; nothing behind the camera.
+- **The surface shaders' ambient is `mv_ambient_at`** (toon, terrain, flora, flora cards): `mv_ambient` × the City
+  of Magic's street canyon (`render/canyon.gdshaderinc` `mv_canyon`, web mvCanyonSky: the lower town's streets keep
+  ~1/3 of the sky fill at street level, full again 26 m up, the five squares open; 1 everywhere else) + the night lamp
+  pools (`render/lamps.gdshaderinc` `mv_lamp_pool`, web light r3, map baked by `systems/world/lamps.gd`: world.md).
+  The cel shader (characters) takes it too since round 10, as every hooked web material does: on plain `mv_ambient`
+  a face in a shaded City of Magic alley kept the open sky's fill, ~3x the web's, and paled under the tone curve
+  (witch_close face 135,101,97 vs the web's 120,79,75; now 116,75,70). The crowd bodies (`systems/life`) still use
+  plain `mv_ambient`. Round 11 checked Fran's face in open light (sweep `fran_close`) on matched features, as the
+  framing differs: skin pixels 184,147,132 vs the web's 182,148,137, lower cheek 198,167,151 vs 200,171,158, the
+  brim-shaded forehead 159,113,98 vs 148,111,107. The round 10 sweep's "pale cheek" (d 49) set the web's shaded
+  forehead against a lit client box; no change was needed.
+- **The air is the environment's fog with the web's near fade** (`mv_air` in `render/look.gdshaderinc`, web
+  veilhook.js FOG), written to `FOG` by toon, terrain, flora, flora cards, grass, cel and the flower sea (heads, stems,
+  loose petals; round 14: before, the sea took the environment's fog from 0 m, sea_grey left_mid d 34.8 → 30.9).
+  Past 150 m it is the environment's exponential fog (`fog_d` x2.2 from `systems/sky`, 0.08 sun scatter toward the key; round 17
+  thins the look shaders' air with height, below); nearer, the `fog_d` share fades in over 15-60 m and the other x1.2 over 50-150 m (round 17; 40-100 m before), where the web's fog and its aerial
+  perspective start. Before round 10 the environment's fog began at 0 m and lit a near-black bark 20-45 m off 2-4 %
+  toward the sky blue, which reads as navy (cottage_out oak 44,35,37 vs the web's 39,20,14; now 33,15,11), and
+  turned the market's shaded trees teal. The web's own height-thinned curve was tried and dropped: it lost the far
+  haze (crown_ring centre 97,93,87 → 90,70,54, web 132,113,94). That x1.2 aerial share stands in for the clear day's
+  sunbeam haze, so it fades out with overcast (`mv_sky.z`, by day): under a grey or rainy sky the air is the web's
+  base fog alone, and its colour is the web's hooked fog (veilhook `mvFc`: the camera's fog only 25 %, the day fog row
+  0x77abc1 x1.05 75 %), bluer than the camera's grey fog. Round 13: rain_meadow centre 123,156,133 → 100,148,117 (web
+  96,145,122), sea_grey top 126,137,143 → 117,130,133 (web 121,131,133); clear and night skies unchanged. The web's
+  aerial perspective is a tint of the lit colour (value toward the fog, blue depth), which `FOG` cannot express; its
+  height thinning (`exp(-0.0042 h)`, ~0.9 at 20-40 m camera heights) is left out. A material that writes `FOG` skips the environment's
+  fog, so in the water mirror's pass (the only camera without render layers 18-20) `mv_air` returns the mirror's
+  clip fog (`mv_fog_clip`, magenta x 8 under the plane). Materials that do not write `FOG` (outlines,
+  water, crowd bodies, fx) keep the environment's fog.
+- **Everything lit needs a look material.** With the environment's ambient black, a plain StandardMaterial3D or
+  any shader without `mv_ambient` has nothing on its shadowed side and turns black against the sun. `Actor.create`
+  applies `Look.apply` to every rig (heroine, cast, duelists), her broom and wand are `Look.cel(…, "cloth")`, and the
+  baked flora goes through `Look.world_material`.
+- **Global shader uniforms** `mv_*` (project.godot `[shader_globals]`) carry sun, hemisphere, shadow tint, bounce,
+  fog colour, cloud field, wind, outline width and moon. `systems/sky` writes them every frame. Every shader reads the
+  same values.
+- **The 3D world renders in its own HDR view.** `sky.view` is a SubViewport with `use_hdr_2d` that shares the root's
+  World3D and draws through a mirror camera, copied from the root's current camera right before each draw. The root
+  shows the view's texture on CanvasLayer -100 and draws no 3D itself (`disable_3d`). The root's 2D stays sRGB, as on
+  the web, so the UI blends in sRGB: with `use_hdr_2d` on the root, ink text on parchment turned pale and glass panels
+  over the world lighter. The view renders at the root's pixel size (its render target, not the UI's 1280×720 canvas
+  size), and the tier's scale, MSAA, FXAA and LOD go to the view.
+- **Tone curve and grade** live in one canvas pass (`render/post.gdshader`, CanvasLayer -10 inside the view). Godot
+  renders the HDR scene, adds glow (additive, like the web bloom) and passes it through untouched: the tonemapper is
+  Linear and the view has `use_hdr_2d`. The pass then runs the web's own AgX (Rec.2020 log encoding, contrast around
+  0.606, sigmoid, saturation back), then the web's GRADE_FRAG: sharpen, lift/gain, vibrance with a saturation knee,
+  contrast, highlight roll-off, shadow tint, vignette, flash and dither. It writes display sRGB, which the root draws
+  as it is. The sky system blends the look's sun, dusk and night grades by phase, as the web does. Godot's built-in
+  AgX looked visibly greyer than the web, which is why it isn't used.
+- **Ambient units follow the web hook.** The hemisphere rows carry the hemisphere intensity. The scattered-sun fill
+  (`MV_FILL_LIT` .045 + `MV_FILL_SHADE` .12 in the shade, .095 before round 17) and the ground bounce use the web's `mvSunLocal`: the sun
+  palette colour `0xfff5eb` (linear, `MV_SUN_TINT`) times the hemisphere intensity. They are not multiplied by the
+  sun's intensity (3.45), and they stay on at night, because web 2.1 always shows the sunlit Veil column. Before
+  round 7 they used `mv_sun_col`, which made every shade 3.45× too full of sun by day and left the night with none.
+- **Ambient occlusion share.** The web darkens its final colour with GTAO (post.js): everything built takes all of
+  it, the saturated green leaf / grass and pink blossom colours a third, nothing past 60–160 m. Every world look
+  shader writes that share to `AO_LIGHT_AFFECT` (`mv_ao_affect`), and the sky sets the environment's SSAO light
+  affect to 0 and its channel affect to 1, so Godot multiplies each surface's light by `mix(1, ao, share)`. Before
+  round 8 the SSAO did nothing: Godot reads the light affect only through the AO channel, which was left at 0.
+  Intensity 2.0, radius 2.2, power 1.5 (round 13; intensity was 1.0). A web frame shot with its GTAO off showed
+  that the whole gap on crown_street's shaded street front is the AO (web wall 50,45,37, without AO 68,60,47,
+  client 70,61,47). Intensity 2 takes about a third of it (crown_street d 13.6 → 10.5, A/B); power 2.5 would take
+  all of it (d 8.0) but turned grey_lane's birch trunks near black (right_mid d 3 → 32, web 70,72,72): Godot's
+  SSAO over-occludes thin trunks in front of a dense wood where the web's GTAO (thickness 3) does not.
+- **Colour path check (round 7):** unlit patches of linear 0.18, 0.214, 1.0, 2.0 grey and the meadow green, 3 m in
+  front of the same camera on both editions, read within 1/255 of each other on screen. The post chain and the
+  root's transfer match the web, so remaining differences come from albedo and light.
+- **Captures:** `G.sys("debug").capture()` reads the root, which is sRGB. It would convert a linear HDR 2D read-back
+  if the root ever had `use_hdr_2d` again.
+
+## Round 17: clear air, a saturated grade, weathered surfaces
+
+The owner's verdict on the round 15 picture: washed out (泛白), plastic and cheap-looking materials; the target is a
+saturated, clear-air anime look (rich sky blue, vivid but believable greens, distant hills keeping their colour under a
+soft blue tint, cool luminous shadows, soft highlights, bloom only on true brights). Matching the web's numbers is no
+longer the goal for these parts. Measured on the parity kit's 13 views (`tools/audit/sweep`), luminance of the sRGB
+frame (Rec.709), main → round 17: see the table in the round's report; the causes and the fixes:
+
+- **Tone stage.** The web AgX put every sunlit surface on its shoulder (scene 1.0 → 206/255), lifted the mids (0.18 →
+  135 with the grade's mid lift) and the highlight roll capped whites at 238; bright colours lost chroma on the
+  shoulder. `render/post.gdshader` now applies an AgX *look power* (`tone_pow`, after the sigmoid, before the AgX
+  saturation; the same place as the punchy AgX look): 1.2 by day, 1.12 at dusk, 1.04 by night (`pow` in each grade
+  row of `systems/sky` GRADES, 1.0 on neutral and the vivid look). The soft look's exposure 1.05 → 1.12, log
+  contrast 1.13 → 1.08, AgX saturation 1.03 → 1.12; soft_sun drops the mid lift (0.06 → 0), rolls highlights at 0.25
+  (was 0.65), vibrance 0.7 over saturation 1.2 (skin keeps the grade's peach guard), contrast 1.04, a bluer shadow
+  tint (0.93, 0.98, 1.12) and almost no lift. Grey ramp (day, exposure 0.96, linear → sRGB): 0.05 → 50 (was 67), 0.18 → 114 (135), 1.0 → 201 (206), 4 → 236 (233), 16 → 248 (238).
+- **Air.** The soft look carried fog x1.3, a white haze mixed into the fog colour (0.26) and sunbeams x1.15 (clamped 1).
+  Now fog x0.75, no white haze, the clear day's fog colour 30 % toward the sky's horizon blue (`blue` in LOOKS),
+  sunbeams x0.65, sun scatter 0.12 → 0.08 (shader and environment). `mv_air` thins the air with height: its density
+  × exp(-(mean height of the path − 10 m) / 260 m) (`MV_AIR_THIN`), so the upper slopes of a mountain and the view
+  from a tower keep colour while the valleys stay airy. The environment's fog (water, outlines, crowd bodies) has no
+  height thinning; at sea level the two agree within a few %.
+- **Shadows.** The shade read grey to black (cottage wall in a tree's shadow 0.033 linear against 0.31 lit, ~9:1).
+  The shade's sky fill is brighter and bluer: `SHADOW_TINT` (0.80, 0.98, 1.16) → (0.96, 1.18, 1.6), the soft look's
+  fill 0.78 → 1.15, `MV_FILL_SHADE` 0.095 → 0.12. The cel shader shares `mv_ambient`, so characters in the shade
+  follow. The terrain's grazing rim toward the sun (0.3, 35 % white) paled the ground seen at low angles: 0.12, 15 %
+  white; the toon rim's white share 35 → 15 %. On a grey or rainy day (`overcast`, by day) the grade's vibrance
+  halves and its saturation eases 40 % toward 1, so wet grass reads deep green rather than vivid. By night the shade tint eases back to the round 15 value
+  (`SHADOW_TINT_NIGHT` 0.80, 0.98, 1.16) with `dark`, so a lamp-lit room keeps warm walls.
+- **Material grain** (`render/tex/surfaces_rich.png`, `tools/look/gen-surfaces-rich.mjs`, procedural, tileable, same
+  encoding as the web's library): paint = long brush strokes along the board + a faint wash + a fine tooth; plaster =
+  trowel clouds (~0.5 m), sand grain, faint run-off streaks, rare hairlines; stone = fine granular grain with light and
+  dark mineral flecks, small pits, low drift, rare cracks; metal = brushed streaks and patina patches. The web's paint
+  and stone layers were broad soft blotches that read as smudges on plastic once the picture was sharper.
+- **Weathering** (`render/toon.gdshader` `weather_k`, `ground_field`; `Look.WEATHER`, `Look._weather`): plaster and
+  stone 1.0, paint 0.8, wood 0.7, earth and rock 0.6; walls and posts only (not floors or roofs). The ground under a
+  fragment comes from the bake's terrain data texture (r = ground height, 2 m cells), which `Look.terrain_material`
+  keeps and hands to every weathered material (also those made before it). Within 2.4 m of the ground a wall loses up
+  to 40 % of its sky light (the ground hides half the sky), within ~0.6-1.3 m (ragged) it takes a darker, earthier
+  splash grime, and from 0.8 m up faint vertical rain streaks darken it by up to 13 %. `data/quality.json`
+  `weathering` (off on low: two more texture reads per wall pixel; the window glass below goes with it). Hand-built props (`Look.toon`) keep their plain look.
+- **Window glass** (`render/toon.gdshader` `glass_k`, on the weathered "paint" materials): the bake merges every
+  painted part of a building into one vertex-coloured material, so the panes are found by colour (blue / red ≥ 1.2-1.55,
+  blue ≥ green, linear blue ≥ 0.06-0.14: not the near-black navy of iron lamp posts, which also leaves the cottage's
+  dark arched panes as before) on upright faces. They take a dark interior (albedo × 0.3) and, as emission, what
+  they face: the street (`mv_hemi_gnd` × 0.35) below the horizon, the horizon air (`mv_fog_col` × 1.15) to the deeper
+  sky (`mv_hemi_sky` × (0.55, 0.7, 1)) above, by a soft Fresnel (0.2 + 0.8 (1 − n·v)⁴), plus a tight sun glint. A
+  blue painted plank on an upright face reads as glass too (accepted: rare in the bake).
+
+## Round 18: the bolder clear day
+
+After round 17 the owner's frames still read close to the old picture at phone size: a white band over the sea's
+horizon, milky far hills at the trial lake, clear skies mostly white cloud, a flat neon verge in crown_street's shade.
+Round 18 pushes the clear day further and leaves grey and rainy days where round 17 put them:
+
+- **Sky** (`systems/sky` `CLEAR_ZEN` (0.010, 0.150, 0.560), `CLEAR_HOR` (0.115, 0.500, 0.820) linear, LOOKS `sky`): the
+  soft look's dome by day is a deeper zenith over a light cyan-blue horizon whose luminance is ~30 % under the web's
+  pale 0x7bcde7 ×1.15, eased out with overcast and by night; the horizon haze band in `render/sky.gdshader` drops
+  from 45 % to 25 % on a clear day. Clouds on a clear day: bellies × (0.68, 0.72, 0.88) of the palette's shade (a
+  deeper blue-grey) and a crisper turn to the sunlit crown (smoothstep 0.2-0.82 of the facing term, 0.12-0.93
+  before). `_cloud_field`: below cover .55 the cover threshold rises by up to .07 (`fair`), so fair weather keeps more
+  open sky; the fronts' grey and wet skies keep their cover.
+- **Air**: the clear day's fog ×0.52 (×0.75 in round 17, the web's ×1.0), distance 50 % toward the horizon blue,
+  sunbeams ×0.4. `GREY_FOG` 0.75 and `GREY_SAT` 1.12 hold a grey or wet day at round 17's air and AgX saturation; its
+  grade eases harder too (vibrance × (1 − 0.63 grey), saturation 57 % toward 1).
+- **Grade**: AgX saturation 1.2; soft_sun sat 1.28 / vibrance 0.95, soft_dusk 1.24 / 0.6. Vibrance carries most of
+  it, so skin (the grade's peach guard) stays natural while greens, roofs and paint gain.
+- **Shaded lawn** (`render/terrain.gdshader` light(), `v_lawn` = the open-grass mask): out of the sun the lawn takes the
+  sky's own blue on the blades (`mv_hemi_sky` × `mv_shadow_tint` × 0.08-0.15 as specular, since its albedo has no blue
+  for the sky fill to tint) and a slow value drift (look_noise at ~11 m, ±20 %, the ambient 20 % lower). A verge in a
+  wall's shadow reads as cool shaded grass; cloud shadows on a meadow turn a little cooler too.
+- **Cost**: no new pass, draws / primitives / VRAM unchanged; a few ALU in the sky's half-res pass and one noise read in
+  the terrain's light() where lawn lies in shade. The A/B runs against a58e457 (meadow, city; low and high) ran with
+  three or four other Godot processes on the GPU and scattered 4-27 ms between repeats: to re-measure on a quiet GPU.
+- Measured on the kit's 16 rows (main a58e457 → round 18): mean chroma 49.6 → 65.1, p50 101 → 97, p1 21 → 18, white
+  clip 0 → 0; the clear-day sky (top 30 % of the frame, 10 rows with the flight view) 43.8 → 83.0. The rain meadow
+  stays as it was (chroma 73.9 → 72.2).
+
+## Round 19: clear painted air, broad ribbon blades
+
+The owner's verdict on the round 18 picture: the grass and the whole frame lack the finish of a painted open-world
+look. Studied against a set of local reference stills (not in the repo): a near meadow of broad flat ribbons with no
+ground between them and a gentle light rise from root to tip, smooth bright lawns with sparse tiny flower specks, cool
+lifted shade, white clouds with soft blue-grey shading, and above all clear painted air: past ~150 m the land melts
+into a pale cyan haze and the horizon into the sky. Round 18's bold grade had pushed the greens to a neon lime (hue
+~86-90°, blue near nothing on screen) and the far land stayed saturated olive. The changes:
+
+- **Broad ribbon blades** (`render/grass.gdshader`): a meadow blade is `RIBBON_NEAR` 1.7× the web's width near the
+  eye, easing to `RIBBON_FAR` 1.0× (the web's) by 24 m, where the ring's own width already makes it a stroke (rice,
+  seed stems and flower stalks keep theirs); it leans less (0.08 + 0.26 lean + 0.3 cR, was 0.12 + 0.38 + 0.42), so
+  it stands as a long straight taper. The two near rings hold about a quarter fewer blades (`Look.GRASS_RINGS` high
+  76 / 58, med 70 / 54; were 104 / 80, 96 / 76): the wider blades close the field with fewer of them. A first try
+  at 1.9× / 1.2× out to 40 m with a fifth fewer blades came out at 1.4-2.3× the grass's GPU time in one noisy run
+  (about +52 % of the grass's screen fill by the rings' numbers; this one about +19 %): the cost is in the width.
+- **One soft mass** (a sunny place, `land.x`): the root is the ground colour × `ROOT_SUN` (0.7, 0.8, 0.86), lighter
+  than before (× 0.64, 0.72, 0.84) but with some depth left at the roots; the tips × `TIP_A` .. `TIP_B` (1.04-1.13), a narrow light yellow-green range
+  (1.04-1.31 before); clump hue and per-blade value vary less. The blade's dome normal turns out a third as far (0.22,
+  was 0.6), the light wraps round the blade (lit from n·l −0.32, the incidence (n·l + 0.35) / 1.35) and the rim is
+  fainter (0.05, was 0.12): no glitter, no dark gaps. The terrain's shade between the roots (`ROOT_SHADE`) is the
+  blades' root colour, and its painted lawn detail (strokes, cavity, flecks) runs at `LAWN_DETAIL` 0.55.
+- **Meadow hue** (`render/look.gdshaderinc` `MV_MEADOW_TUNE` (0.82, 0.93, 1.03) on `mv_meadow`, the terrain and the
+  blades alike): a clearer yellow-green with a little blue in it, and about 12 % darker so that with the lighter roots
+  the lower third of a meadow view is no lighter than round 18's (the owner finds a whitish picture unclear).
+- **Conifers** (`render/flora.gdshader`, the needle tiers: `season_kind` 1, painted): their tint goes 85 % toward a
+  teal-green of its own value (`CONIFER_HUE` (0.8, 1.1, 0.5)) and × 2.8 (`CONIFER_LIFT`), so the canopy pigment's own
+  split shows: a teal shade and a yellow-green lit side, as on the broadleaf crowns. The species' dark blue tint had
+  read a near-black navy (R 0 on screen).
+- **Grey and wet days keep round 18's meadow**: the hue tune, the light roots (`ROOT_SUN`, terrain `ROOT_SHADE`) and the
+  narrow tip range fade back to the web's by the overcast (`mv_sky.z`): they are a sunlit day's colours. The calm
+  flowers do not fade (a place's flowers do not change with the weather).
+- **A calm sunny meadow** (flowers, `calm` = `land.x`; dusk and night places and the flower sea keep theirs): drifts
+  cover about a sixth of the meadow (two fifths before; `fl_drift` threshold), their colours mostly white daisies and
+  buttercups, the place's own on a quarter, poppies and clover rare, all a little softer; between drifts fewer sprays
+  (bloom × 0.42, was 0.7), 84 % of them white or yellow (22 % white before); far heads 0.7× and growing 0.85 cm per m
+  away (1.3 before), drift heads × 1.25 far (1.7); drift stalks among the blades × 0.3; stems in the grass's own green
+  (no dark lines); seed stems halved.
+- **Clear painted air** (`mv_air`, global `mv_paint` from `systems/sky`): on a clear day and at dusk the land melts
+  into the sky's horizon blue with distance, `PAINT_K` × (1 − exp(−((d − 600 m) / 1000 m)^2.2)), over the fog, from
+  a hilltop as from the valley floor (no height thinning: round 17's thinning kept the far land saturated from every
+  height). Nothing before 600 m, an eighth at 1 km, half at 1.5 km, 0.8 at 2 km, 0.9 by 2.5 km: the valley below a
+  hill stays clear and saturated, the far ridges go pale blue. The haze colour is the dome's horizon × 1.3 saturation
+  × 0.95 (`PAINT_SAT`, `PAINT_V`): a clear blue under the sky, not a white. On a clear day the ordinary air in front
+  of it is 0.3 as thick (`MV_PAINT_THIN` 0.7) and takes that blue too, so near and mid shade stays dark. Earlier tries
+  at (d − 90) / 340 ^1.35 and (d − 120) / 650 ^1.6 washed a hilltop's valley out to a milky grey-cyan. Eased out by
+  overcast (a grey day keeps its own fog) and by night. The mirror takes 0.6 of it.
+- **Sky** (`CLEAR_ZEN` (0.015, 0.2, 0.7), `CLEAR_HOR` (0.44, 0.9, 1.4) linear): an azure zenith and a luminous
+  light sky-blue horizon for the land to melt into (its blue over 1, so it stays blue past the tone map's shoulder;
+  round 18's (0.115, 0.5, 0.82) came out a grey-cyan). On a clear day the light horizon band is narrower
+  (`render/sky.gdshader` gradient exponent 4.2, was 3.2), so the sky reaches its azure a little above the horizon.
+- **Clouds**: a clear day's bellies a light cool blue-grey (`CLEAR_BELLY` (0.33, 0.40, 0.52) at the palette shade's
+  luminance; round 18's slate × (0.68, 0.72, 0.88) read lavender), its sunlit crowns brighter and a touch cool
+  (`CLEAR_CROWN`); the warm cloud keys wait for the low sun (`CLOUD_V_SUN` 0.20 / 0.09 / 0: from ~17 h, was 16.4 h).
+- **Grade**: soft_sun 1.2 / vibrance 0.7 (1.28 / 0.95), soft_dusk 1.18 / 0.5 (1.24 / 0.6), AgX saturation 1.12 (1.2).
+  A grey or wet day goes to round 18's own values (`GREY_GRADE` 1.12 / 0.35), so rain looks as before. Near-white,
+  near-neutral pixels (luminance 0.62-0.85 up, chroma under 0.05-0.16: sunlit clouds, foam, snow, white cloth) take a
+  faintly cool gain (`render/post.gdshader` `WHITE_GAIN` 0.995, 1, 1.02) in place of the warm one and skip most of
+  the saturation: round 18's day clouds read cream.
+- **Water**: by day in a sunny place the turquoise shallows reach further out (the shallow → mid → deep ramp × 1.7).
+- Measured (tools/audit/sweep, main → round 19, sRGB means; OKLCh lightness L, chroma C): eye-level near grass
+  (meadow_eye) (106, 171, 42), hue 90°, C 0.171 → (107, 171, 66), 95°, C 0.154 (the reference stills' near meadow
+  (124, 185, 77), C 0.155); the lower third of the frame L 0.672 → 0.675 there, 0.680 → 0.666 on the hill vista,
+  0.631 → 0.620 in the broom view, the flower sea 0.628 → 0.630, the paddies 0.404 → 0.400 (no lighter than main). From
+  the hilltop (hill_vista) the valley 300-800 m off C 0.124 → 0.109 with its light and shade kept (luminance p10-p90
+  97-169 → 89-166); the broom view's valley C 0.153 → 0.135. The top of a level view's sky (49, 145, 213) → (86, 163,
+  226), from the hilltop (48, 156, 221) → (106, 177, 230) (the stills' (90, 173, 223)). Sunlit cloud crowns cream (208,
+  203, 196) → (203, 204, 210). The near conifer's darkest tenth luminance 22 → 54 (R 0 → teal-green). rain_meadow and
+  city_night within 0.007 L.
+- Cost: the grass rings draw 0.89 M primitives in the meadow view on high (1.07 M before); by the rings' numbers the
+  blades' screen fill is about +19 %, and the grass was ~15 % of that frame's GPU time on main, so about +3 % of the
+  frame. Measured runs (tools/perf, ABA) were noise: the desktop's own compositor held ~60 % of the GPU throughout
+  (±30 ms on a 100-200 ms burst frame), so take that estimate, not a measured number.
+
+## Files
+
+| file | what |
+|---|---|
+| `render/look.gdshaderinc` | globals, `mv_fbm4`, the cloud macro field + cloud shadow on the ground (by day the sun-column survey, docs/systems/weather.md), `mv_ambient`, the meadow's flower ribbons and petal colours, the GTAO share (`mv_ao_affect`), the surface detail (`mv_surface`) |
+| `render/canyon.gdshaderinc` | the City of Magic's street canyons (`mv_canyon`, web mvCanyonSky; constants from web data/bellcrown.js) |
+| `render/lamps.gdshaderinc` | the night lamp pools (`mv_lamp_pool`, globals `mv_lamp_map` / `mv_lamp_box`) and `mv_ambient_at` |
+| `render/toon.gdshader` | world / prop toon: band, wrap, rim, stylised spec, translucency, shadow tint, point lights |
+| `render/cel.gdshader` | characters: kinds cloth/skin/face/hair/eye/line/fur; the web's sun key plane, ambient, garment post, face paint, silver hair; client surfaces (wool, felt, cotton, silk, leather, metal, glass), the strand sheen band, the crisp rim (§Characters) |
+| `render/tex/char_detail.png` | the characters' relief, 256² RGBA, each channel tiling with mean 0.5: r wool 3/1 twill, g plain weave with slubs, b leather pebble, a fibre fbm (`node tools/look/gen-char-detail.mjs`, procedural) |
+| `render/cel_paint.gdshaderinc` | the painted parts of the cel look: grain, the face key mask and edge light, the silver hair lock planes |
+| `render/outline.gdshader` | inverted hull (next_pass), 1.35 px at a 900-line viewport, thinner past 4–20 m, ≤ 5.5 mm, gone by `outline_far`; HSL ink from a 64 px copy of the map; per-part weight |
+| `systems/look/cel_head.gd` | per rig: the head bone's posed → bind frame on the face / hair / eye meshes (`head_x/y/z`) |
+| `systems/look/char_ao.gd` | per model: the crease shade baked per vertex from the rest pose on the GPU (§Round 19: character render) |
+| `systems/player/broom_mesh.gd` | her birch broom, the web's twig-by-twig mesh (`BroomMesh.mesh()`) |
+| `render/terrain.gdshader` | biome colour from the baked field (r height, g path m, b river m, a wall shade): grass with the web's lawn detail (blade strokes, clover, flower flecks, relief) and the cool shade between the roots near, paths (paved inside settlements), the web's settlement and farm ground (gravel rings, flagstones, dirt yards, plot beds), bank sand, wet band, rock strata on slopes, sea bed |
+| `render/grass.gdshader` | web grass blades on patch rings, and in its flower mode the meadow's wild flower sprays (below) |
+| `render/flora_card.gdshader` | the bake's camera-facing foliage cards with the flora light |
+| `render/flora.gdshader` | trees / bushes: height² bend, leaf flutter, translucency |
+| `render/flower_head.gdshader`, `flower_stem.gdshader`, `flower_petal.gdshader`, `flower.gdshaderinc` | the flower sea's heads (clumps of life-size painted flowers and bunch cards), stems and loose petals (below) |
+| `render/sky.gdshader` | dome gradient, halo, the night Moon's halo, the traced cumulus slab (half-res), haze, glare; sun disc, eclipse Moon + ring, the night Moon's disc, stars (full-res) |
+| `render/water.gdshader` | painted wave layers, depth colours, optical alpha, shore lip / swash / fringe / whitecap / wake foam, the mirror (falling back to the analytic sky), fresnel, glints, caustics, far-sea bands, night motes, refraction (§Water) |
+| `render/tex/water_wave.png` | the web's painted wave tile (maps.js waveTexture: RG normal, B crest, A caustic web), exact bytes (`node tools/look/gen-water.mjs <web repo>`); imported lossless with mipmaps, no alpha-border fix |
+| `render/post.gdshader` | web AgX + grade (above) |
+| `render/tex/noise4.png`, `cloud3d.png` | the web's noise and 48³ billow volume, exact bytes (`node tools/look/gen-noise.mjs <web repo>`) |
+| `render/tex/surfaces_rich.png` | the client's surface library (round 17, `node tools/look/gen-surfaces-rich.mjs <web repo>`): the web's layers below with paint, plaster, stone and metal repainted with their material's grain; `Look.surfaces()` takes it when present |
+| `render/tex/surfaces.png` | the web's surface library (render/surfaces.js: paint, wood, plaster, stone, rock, thatch, tile, cloth, paper, metal, earth, bark), 12 layers of 256², imported as a mip-mapped array, `node tools/look/gen-surfaces.mjs <web repo>` |
+| `render/tex/fields.json` | the countryside's crop parcels from the web's own plan (countryside-plan.js `fields`: kind, centre, axis, half size, seed), `node tools/look/gen-fields.mjs <web repo>` (reads them from the running web game through its tools/play.mjs) |
+| `render/tex/ground_grass*.png`, `ground_clover*.png` | the web's lawn detail layers GRASS and CLOVER (terrain/detail.js, baked there at boot), 512² tiles + normal / cavity / flower-head maps, ported to `node tools/look/gen-ground.mjs`; imported lossless with mipmaps, no alpha-border fix (it would overwrite the normals where no flower is) |
+| `systems/sky/sky.gd` | the HDR 3D view, day cycle, journey weather fronts, cloud field, sun / fog / environment, LOOKS soft / vivid, grades, cues, eclipse, flash |
+| `render/tex/flower_heads*.png`, `flower_bed*.png`, `flower_petals.png` | the flower sea's painted heads (2048×1024: left 2×2 top-down tiles of 512 px, right the same four flowers as side-view bunches; + a tint / gloss / thinness / flower-id mask), its beds (1024², 2×2 tiles of 512 px: a 1 m patch of heads seen from above; + the same mask) and loose petals (4 tiles of 128 px), `node tools/look/gen-flowers.mjs` |
+| `systems/look/look.gd` | `Look.apply`, material builders, grass rings, world hooks, viewport quality |
+| `systems/look/flower_sea.gd` | the flower sea's head clump and stem meshes and materials, the petal card, `FlowerSea.petals(particles)` |
+| `systems/look/seasons.gd` | the story season on the land round Fran's glade: the zone, the season map, the fade (§Seasons) |
+| `systems/water/water.gd` | sea plane following the camera, lakes / pools, calm zones, `level_at`, wake and spray hooks |
+| `systems/water/mirror.gd` | the planar mirror of the sea-level plane (§Water) |
+| `data/quality.json` | tiers low / med / high / ultra |
+| `scenes/look_test.*`, `tests/test_look.gd`, `tests/test_water.gd` | test scene, headless tests |
+
+## API
+
+```gdscript
+# materials
+Look.apply(node, asset_id = "", opts = {})   # glTF import -> look: characters (J_Bip_C_Head) get cel + outline,
+                                             # skinned creatures cel "fur", tree_/plant_/bush_ ids flora, the rest toon
+                                             # with the manifest `mats` knobs. opts: character, creature, flora, outline,
+                                             # emissive_glow. Materials are converted once and shared.
+Look.toon(color, {surface, look})            # a toon material from knobs (web toon())
+Look.cel(src_material, kind, extra = {})     # one character material (extra: shadeK, head_c, head_rigid, hair_top, uv_m);
+Look.surf_of(part_name, finish = "")          # a cloth part's surface class (Look.SURF): wool felt cotton silk leather metal glass
+                                             # Look.outline_for(cel_mat, kind, mesh_k = 1)
+Look.flora_material(src, leaf, height)
+Look.world_material(row)                     # the baked world's hook (set automatically when a `world` system exists:
+                                             # world.material_factory = Look.world_material). null = keep the world's.
+                                             # Instanced foliage cards -> render/flora_card.gdshader, other untyped
+                                             # instanced flora -> render/flora.gdshader (leaf light if textured).
+Look.terrain_material(field_tex, rect)       # the bake's data texture over rect (x0, z0, w, d)
+Look.terrain_ground(terrain_mat, zones, ground_noise)   # its settlement / farm paint: the "settle" and "farm" zones
+Look.grass(field_tex, rect, quality, ground_y = 0) -> Node3D   # grass rings; Look.grass_follow(node, camera_pos)
+Look.grass_clear(grass_node, zones)          # where grass stays off or short: boxes / discs ({x, z, hx, hz} | {x, z, r},
+                                             # y, band, inside), {kind "settle"} and {kind "farm"}; the world feeds it
+Look.grass_clear_at(zones, x, z, ground, fld = {})   # the shader's factor on the CPU: 1 = grass as before, 0 = bare
+Look.paddy_farm(p, h, slope, road, river, village, shrine);  Look.plot_at(x, z)   # web paddyLayout.js
+G.sys("look").set_look("soft" | "vivid");   G.sys("look").apply_quality(tier_row)
+
+# sky
+var sky = G.sys("sky")
+sky.set_hour(h); sky.hour()                  # 6 sunrise, 12 noon, 18 sunset (moves the clock offset, like the web)
+sky.set_time(play_seconds)                   # the journey clock (web playTime)
+sky.set_weather({cover, rain, rainAt, cloud})
+sky.set_cue("testing" | "arrival" | … | fields, x, z, radius); sky.clear_cue()
+sky.set_eclipse(age_or_null); sky.flash(color, dur); sky.set_grade(name)
+sky.info                                     # hour, night, eclipse, overcast, sunlight, exposure, phase, cover, rain, sun_dir,
+                                             # moon_dir, moon (night Moon out 0..1), key (key light intensity)
+sky.view                                     # the SubViewport the 3D and the post draw in (HDR 2D, root's pixel size)
+# event: "sky:night" (bool) when night crosses 0.5
+
+# water
+var water = G.sys("water")
+water.level_at(x, z); water.is_water(x, z, y)
+water.add_body(x, z, y, w, d, calm = 1.0, round = false); water.remove_body(node)
+water.wake(pos, strength)                    # foam ring under the broom / a swimmer (32 slots, 2.4 s)
+water.spray(pos, amount, velocity)           # droplet burst
+water.set_mirror_scale(s, every = 1, shadows = true)   # planar mirror: size per axis (0 = off), refresh, sun shadows
+water.mirror_stats()                         # {on, scale, size, draws, objects, shadow_draws} of the mirror pass
+# event: "water:bodies" (count) after add_body / remove_body
+# render layers: 16 the mirror's own light, 17 the sun, 18 left out of the mirror (grass rings), 19 water, 20 fx
+```
+
+Materials expose `land` (vec3) on water and grass: the place's sun / dusk / night weights (the web's Veil zones). In
+2.1.0 the Veil sits far off the map, so the default (1, 0, 0) is right everywhere.
+
+## Grass
+
+The web blades as MultiMesh patches. Each instance is an S × S m cell of B curved blades. Each blade's vertices sit at
+its root, and the shader grows the blade on the field's ground height, so one patch mesh fits any terrain. Cells sit
+on world-fixed grids, and every cell turns or mirrors the patch by its own hash, so there are no rows. Rings per tier
+(`Look.GRASS_RINGS`, from the web RINGS): high 0.8 m × 76 blades out to 4.5 m (the web's 104 until round 19, whose
+broader blades need fewer), … 3.6 m × 26 blades out to 125 m.
+Rings hand over in a dithered band; the last one shrinks into the terrain's painted grass. Blades avoid water
+(ground < 0.3 m), footpaths, the floors of rooms and open pool water (below). Colours: the terrain's grass at the root point (`mv_meadow`, below), cool roots (dark ones only outside the sunny places or on a grey day since round 19), light warm tips, near
+tips borrowing the turf tone, rare seeding stems with pale heads (web `seed`), the wind's sheen (broad lighter waves
+along the gust field), and from 5 m out the blade turns into a stroke of the ground colour (× GRASS_TOP, all of it by
+42 m, as the web's `far`). A blade keeps its vertex normal on its back face (the web sets `normal = vNormal`); Godot
+turns the normal round on the back of a double-sided surface, which before round 8 left every blade seen from behind
+in its own shade and the near meadow 25-40/255 darker than the web. Light: the web's sun on its `flora-grass` material (planes and
+wrap .4 as every lit surface, rim .12, translucency .55) plus the blades' own back-lit glow (grass.js `vGTrans`) and,
+seen against the sun, the light that has come through the leaf: its own colour squared and warmed (× (2.3, 2.1, 1)),
+so a blade, a petal or a rice leaf glows clear yellow-green, its colour or gold, never grey (round 17); the
+roots' darkness is in the colour only; the indirect is × 0.85 wherever the sun does not reach (web `mvLitK`: cast
+and cloud shadow and the faces turned from the sun). A blade's normal starts from the ground's (web gGround `tn`),
+rounded over its clump toward the tip, so a hillside's grass takes the same light as the painted terrain past the
+rings (round 12; before, every blade shaded as on flat ground). Wind gusts travel in bands about 140 m apart.
+Height (web gGround `reach` / `lane`, blade `bh`; round 15): the long leaves grow between the meadow's flower ribbons
+(`tall` = smoothstep(.12, .85, (1 − ribbon) × .8 + n2 × .27), the ribbon of `meadow_ribbon`), the turf in a ribbon
+stays low (0.48 against 1.23); a soft field noise (1.9 m, × 0.82–1.18) varies it from clump to clump; and within 3 m
+a blade that would reach the camera's height stops 0.3 m under it, never under a quarter of its length, so the lens
+stays clear and a low camera still stands in grass (round 17; the web's `eyeLevel` cut such blades to a tenth, which
+left a bare disc round a low camera with a hard wall of tall blades behind it). Before round 15 a 37 m fbm decided
+`tall`, so the blades stood tall in the web's turf ribbons. Clumps (round 17, `Look.grass_patch`): n × n clumps per
+cell, 4 in 5 blades in a clump fanning out from its centre (1.12 − 0.3 × the distance from it, leaning out with it),
+1 in 5 loose, some of them low basal leaves; the near-tip turf tone keeps the blade's own green, a touch lighter and
+yellower, not greyed.
+`grass_range` and `flora_density` in the tier cut rings and scale blades.
+
+**Wild flowers.** The web's meadow sprays (flora/meadowFlowers.js, grass.js flowerRings) ride on the grass rings:
+`Look.FLOWER_RINGS` per tier (high: one spray per 2.2 m cell out to 29 m, 3.8 m to 112 m, 6.8 m to 207 m; each ring
+grows in over the previous ring's fade band), each ring split into 8 wedges (`FLOWER_SECTORS`) so the frustum drops
+the ones behind the camera. `Look.flower_patch` is the web's spray: near, 4 stems with two leaves and 3 heads of 8
+petals (3 tris each, a blunt tip) round a 5-tri centre (632 vertices); far, 3 stems with 2 heads of 5 wedge petals
+round a 3-tri centre (138). The heads are shaped in the vertex shader by species, read from the petal colour
+(`fl_kind`): daisy (white, 8 thin rays, flat, a domed yellow eye), cornflower (blue, 8 ragged rays, a flat funnel ring,
+a dark tuft), buttercup (yellow, 5 broad petals, a deep cup), poppy (red, 4 round petals, a cup, a black eye),
+bellflower (violet, 5 petals, a nodding bell); petals pressed into a cup and bent normals, so the light runs across a
+head; a bud on one stem in eight; a fifth of the stems white daisies by day among the regional colour. A head is life
+size near the eye (2–4 cm of radius) and keeps about the same size on screen farther out (1.3 cm per m) until it
+reaches the far rings' size at 12–24 m, so the meadow keeps its colour from the path and the broom; petals let the sun
+through (translucency .9). Round 17; before, every head was a flat 6-ray pinwheel 30–40 cm across, the same size and
+colour across a spray, the rays reading as slashes edge on. The grass shader's
+flower mode plants it where the grass grows (the same zones, plots, wood and paths), off the path shoulder (3–5.5 m)
+and the river banks (4–6.5 m), out of the flower sea, in the meadow's ribbons and islands (web meadowRibbon, the
+bake's terrain noise), taller with drooping spikes by the water and in the woods (nodding heads). **Drifts** (round 17,
+`fl_drift`: a 56 m-tiled noise read at the spray's cell): about two fifths of the meadow lies in patches 3–8 m across
+where every cell blooms with one flower in full colour (`fl_drift_petal`: the place's own at its deep end, ox-eye
+daisies, buttercups, poppies or clover, picked by a ~10 m noise; a stem in eight another), between them plain grass
+with fewer sprays in the ribbons; the stems reach 16 % higher in the long grass so the heads stand over its tips; a
+drift's heads grow × 1.7 from 18 to 45 m. A share of the grass blades in a drift (8 % from 5 m, 36 % from 45 m; none
+in a plot, a seed clump or a night place) stand 22 % taller as flower stalks, thin below, their top half a spike
+3.2 × as wide in the drift's colour (no far stroke colour over it), so a drift reads as a patch of colour at 20–60 m
+with no extra geometry; along the water (from 3 m out) a loose drift of violet spikes. Sprays reach 4 m from the
+river (9.5 m before). Petals take the region's colours
+(meadowDayPetalAt: cornflower and white, buttercup and daisy in the east, poppies in the middle country, lupine to
+the west), red-orange in a dusk place and moon-blue with a glow in a night place. Cost on high: about 1.34 M flower
+vertices in the three rings before the wedge cull (1.46 M before round 17: the near heads gained petals, the far
+ones lost vertices; a 79° wide view draws 3–4 of the 8 wedges), each with the grass's ground reads
+plus four noise reads; the grass blades gained two (the sheen).
+
+**Meadow colour (`mv_meadow`, render/look.gdshaderinc).** The terrain and the blades paint the same ground colour:
+the web's five meadow greens (`0x8cc351` sun, `0x70a75b` dark, `0xb6ce69` light, `0x55a475` deep, `0x68ad7d` teal)
+in patches of 1300 / 270 / 57 / 23 m over the bake's terrain noise, the 9 m tone drift, then the sun row of
+`trGroundTint`: lush cool and sun-dried warm swells, deeper cool green in hollows and warm knolls (curvature = mean
+height 8 m round the point minus its own, from the field), dry `0xb7bf66` patches. The same noise channels as the web
+put the patches in the same places.
+
+**Magic's marks.** Burns, wet and frosted ground and the blasts' bend come from `systems/marks` through
+`render/marks.gdshaderinc` (globals `mv_marks`, `mv_marks_rect`, `mv_blast_a/b`): the blades vanish on a burn and grow
+back as it fades, darken on wet ground, whiten under frost and lie down in a blast; the terrain chars, darkens and
+frosts. Numbers and cost: `docs/systems/marks.md`.
+
+**Forest floor.** The bake's `terrain/woodland_r8.bin` (web scorch alpha: the floor under established crowns, same
+grid as the data texture) is loaded once by `Look.woodland()`. Under the crowns, off the footpaths, the terrain lays
+humus (`0x72634c` to `0x78825c`, × .82) and drops the lawn detail; the blades grow 65 % shorter and darker
+(× `.75, .81, .72`), as the web's `woodFloor`.
+
+**Baked flora (`Look.world_material`, web flora/material.js).** The foliage atlas is linear data (R shade, G tint
+mask, A cover): a crown takes `mix(col2, tint, G)` times the broadleaf pigment (painted crowns, `mv_canopy_pigment`)
+or `0.25 + R`. A "mul" part (a trunk, a stem) keeps its own vertex colours times the land multiplier, never the
+leaves' tint: Godot multiplies the instance colour (the tint c0) into COLOR, so `Look._mesh_colours` hands the shader
+the part's colours as a one-row float texture read by `VERTEX_ID` (round 11: the web's bark shading, 0.78 at the root
+to 1.0, and the ring bands; before, their mean). The places' site trees (web decor.js procTree) come out of the
+bake with no tint
+(every instance colour 1), so the City of Magic's courtyards went lime green: `Look.site_tree_tints` gives them back
+their leaf colour from the web's own placement (bellcrown.js courtyardTrees: tree i on its grid point, golden ginkgo
+west of x −60, mauve maples north of z −120, pale birches at the inn's corner, olive elsewhere, `palette[i % 3]`;
+journey-rooms.js the four yard trees by the hometown house). The world writes it into the instance custom data when
+it loads an `im_siteTree_` block, so the bake and its checksum stay as they are. The foliage atlas carries the web's
+coverage mips (atlas.js coverageMips: per 4 × 4 tile and level, alpha rescaled by binary search so the share over the
+0.42 cut stays the level 0 one): `tools/look/gen-flora-mips.mjs` writes `render/tex/flora_atlas_mips.png` (the levels
+stacked, 11 of them, 558 KB, +1.4 MB on the GPU), `Look.flora_atlas` builds the mipmapped texture from it. Without
+them a far crown thinned to a lace of holes. A card takes its light and shadow at its centre, 0.45 m out along its crown
+normal (`LIGHT_VERTEX`, web VERT_BILL_WP), so shadow-map edges do not run across it. Knobs as the web's `flora`
+material: translucency .55 on every part (trunks too), bark rim .055, wrap .4. The painted crowns are the web's
+(procgen.js broadTree with the broadleaf tile, and the conifers' tiers; not birch, willow, maple or ginkgo, which are
+specimen trees). The conifers' tiers take the needle look (rim .04, wrap .57, trans .24, `Look.PAINTED_LOOK`). The
+painted broadleaf take the web's LEAF_LOOK (.28 / .55 / .75) when the bake carries their clumps: crownPlane gives them
+the web's darker cores (round 15: grey_lane's canopy d 29.6 → 7.3 against the needle look). With an older bake they
+keep the needle look; LEAF_LOOK on the bake's own shade read 15–20 levels too light. The specimen crowns take
+.13 / .55 / .48, the hawthorn its own,
+other leaves .28 / .55 / .75 (`Look.LEAF_LOOKS`); fern, flower, reed and berry atlases their second colour
+(`FLORA_COL2`). The site trees' rows are typed toon in the bake (named `flora`) and went through the toon path until
+round 14, which read the birch's bark map (data: R shade, G 1) as a colour: yellow-green trunks. They take the flora
+look now. The bark is a FLORA_TEX read like the atlas (`tex_mode` 2: the part's colour × (0.25 + R), from its own
+repeating `bark_lin` sampler), solid (the site rows carry the atlas' alpha test all the same) and lit as bark.
+Trunks, limbs, rocks and walls are `solid`: the web's tube builder winds a trunk inward, so its near side is a back
+face and both editions light it on the turned normal, but Godot's SSAO reads that normal from the normal buffer and
+buried the trunk in its own occlusion (the web's GTAO works from depth alone). The buffer takes the outward normal,
+`light()` turns it back (`v_back`): the cottage birch 84,80,72 → 167,152,132 (web 162,146,128), grey_lane's
+right_mid d 18.6 → 16.3.
+The leaf cards take the web's crown volume (VERT_CROWN; round 14): each card corner the crown ellipsoid's normal there
+(0.86, its own 0.14, up 0.1) and its tone. Centre and radii from protos.json (`crown`), the site trees' from their row
+(`fCrown`, `fCrownR`). The unpainted crowns (the specimen trees, broad5, the bushes, the site birches, maples and
+ginkgos) take the vertex colour's hue times a lit top, a shaded underside, a darker, cooler core (CORE_LEAF 0.8 / 0.88
+/ 1.05) and each clump's own lit top (the corner's height over its clump centre). The painted broadleaf crowns take the
+web's `crownPlane`: one flat value per clump by where its centre sits in the crown, lighter outside and on top, the
+core cooler and darker. Every leaf part's clump drifts in hue (±14° about the grey axis) and value (0.92–1.08) by its
+phase and the plant's (web `aFx.z`; here a hash of the instance's origin), so a crown is a range of neighbouring
+greens. The clumps come from the bake (round 15, `tools/bake/page.js`: web `aLeaf` as CUSTOM0, the vertex colour's
+green as CUSTOM1.x, so the shader can divide the vertex shade back out of COLOR, which carries the instance tint;
+`Look._mesh_colours` sees CUSTOM0 and sets `has_leaf`). With an older bake the clump term enters at its mean (0.875),
+the painted crowns keep their own shade and nothing drifts.
+
+**Surface detail (web veilhook FRAG_DETAIL, `mv_surface`).** Trunks take the web's bark, boulders, cliffs and moss
+rock, dry walls rock, fences wood, hay bales paint (`Look.SURFACES` kind → layer, metres per tile, amplitude, bump,
+fine; `FLORA_SURFACE`): a macro drift from the noise (1/97 m), the layer read triplanar (planar faces by the normal's
+screen derivative), a fine speckle within 22 m, albedo and normal bend from it, and its height shifts the cel band.
+Past 85 m only the drift remains. The fine speckle is off on low.
+The baked world's toon materials take it too (`Look.surface_of`, web surfaceOf): a row's own `userData.surface`
+(stone, wood, plaster, tile, paint, …) picks the layer; untagged, untextured rows get the drift only; textured,
+see-through, flora, terrain, water and grass rows none. So the cottage's planks and hearth stone, the plaza stains,
+the city's walls and paving, the crown road and the lake rock read as painted surfaces, not flat colour. Cost: up to
+three pattern reads, one drift and one fine read within 85 m, about 60 ALU; one drift read past it.
+
+**Crop fields.** The bake merged the countryside's painted parcels into one mesh (material "flora-fields") and lost
+the web's per-parcel field attribute, so they drew white. The toon shader paints them again from the web's own plan
+(`render/tex/fields.json`): a 16 m grid of up to four parcels per cell, each parcel's lavender / wheat / barley / hay
+/ poppy rows along its own axis (web flora/fields.js), ragged at the edge.
+
+**Banks and slopes (web grass.js gGround, terrain/shader.js).** No blades on steep ground (`1 − smoothstep(.17, .27,
+slope ± .06 noise)`, the slope from two field reads 2 m out), on the river's gravel bank (`1 − smoothstep(8, 11.5 + 3
+n2, river m)`), on the beach (`sand 0.9 + 1.8 n2` m over the sea, away from rivers) and below 0.25–0.5 m; the damp
+strip beside the bank tints the blades `× .8, .9, .84`. The terrain paints the same bank with the web's river gravel
+(`0xc9bda0` / `0xa39a86`, damp before it) and its steep ground with the web's own stratified rock: its terrain colours
+(`0xb8b6ab` / `0x7c8582`, not mats.js PAL, which read mauve), beds of 5.5 m at the built contour bands' levels, a lit
+lip and a shadowed undercut where the ledge runs, joints splitting the beds into leaning blocks on real cliffs, warm /
+cool formations of three beds, rain streaks and moss low on the mountain. The web's painted rock tile is left out.
+So the steep river and lake banks read as grey rock with a few tufts, as on the web. Cost: the blades +2 field reads
+(the noise read is shared with `mv_meadow`); the rock +3 noise reads and a 3 × 3 cell search where the slope is rock.
+While the trial lake is flooded (`World.set_flooded`) the rings read the bake's height patch (`Look.grass_flood`, a
+327 × 227 RF texture) inside its rect: on the dry field the blades hung 12 m over the water.
+
+**Where grass stays off.** The web's grass.js gGround decides it from the ground; `World.grass_clear_zones()`
+lists the same places and `Look.grass_clear` hands the near ones to the shader:
+
+| zone | from | grass |
+|---|---|---|
+| room floors | parts.json room shells grouped by transform, box rounded out to whole metres (home and Fran's house = the web's `homeEdge` / `cabinEdge` 9 × 9 m, the two inns 9 × 12 m) | none; back over 1 m outside |
+| pools | systems/water bodies (the two rock pools, crater ponds), level from the body | none where the ground is below the level; 1 m band |
+| settlements | web terrain/shader.js SETTLE at the bake's poi: hometown gravel 0.62 × 58 m, city flagstones 0.34 × 250 m, gate and practice dirt, inn dirt + leaves, bell keep, roof, trial | plaza bare (rim `smoothstep(pr − 1, pr + 2.5)`, ragged by the terrain noise); dirt yards keep grass islands toward the rim; inside the settlement blades × 0.92 × 0.88 shorter, paths 0.7 m wider, turf trimmed to half for 7 m round a plaza |
+| the city | web bellcrown.js BELL: (−2157, −609), half 234 × 157 m | none, `smoothstep(−0.2, 1.2)` at the edge |
+| crown country | web journey-map.js CROWN: (−1250, 455), r 40 m | none inside the ring wall (±1.5 m) |
+| flower sea | poi flowersea, r 64 m | low turf (× 0.42), from 12 m inside to 6 m outside |
+| farm plots | web paddyLayout.js around the hometown (r + 6 to 170 m, flat, 1.4–22 m high, away from paths and rivers), 26 × 17 m plots on the rotated grid | young and ripe rice grow as plants to the tier's reach (60 m on high; below); tilled soil bare; vegetable beds grow low dark rows (0.34 m); the meadow thins toward the plots |
+
+The rims, yard islands and vegetable tones read the bake's terrain noise (`terrain/noise_rgba8.bin`, the web's
+gNoise; `Look.grass(…, ground_noise)`), not the look's noise4.png. A blade vertex loops over what its ring holds
+(about 0.1 ms a frame per box / disc on high; the farm adds two field reads near the hometown), so `Look.grass_follow`
+hands the rings only what lies within their reach + 16 m of the camera, again every 16 m she moves: nothing in the
+open meadow; at home the home's floor, the hometown and its farm ring. `Look.grass_clear` sets them at load and on
+`water:bodies`; nothing runs per frame. Up to 32 boxes / discs and 8 settlements at once. Baked flora needs no
+clearing: no instance stands inside a room, and the tarn's 7 lilies and 26 reeds (6.2–7.2 m out, in the water) are
+the web's own planting.
+
+**What lies on the grass.** A thing that rests on the ground keeps the blades and flowers down under it:
+`Look.grass_hold(node, half)` registers it (half = its box's half extents in its own frame; none: the box of its
+meshes, taken the first time it is near). Registered today: every craft part (`CraftSystem.spawn`: the logs a felled
+tree leaves, crates, barrels, planks, the camp's logs) and the wilds puzzles' chests. A rigid body counts only while
+it rests (asleep or frozen, not held on the thread); anything counts only where its bottom lies within 0.6 m of the
+ground (not up on a roof, a table or in her hands). `Look.grass_follow` looks every 0.25 s and hands the 16 nearest
+within 60 m to the rings as oriented rectangles (its box's footprint: centre, long axis, half length and width, the
+bottom's height; `press_*`), and sets them only when they changed: none under the footprint, short over 0.32 m round
+it. Round 17; before, blades stood through a felled tree's logs and a chest's base. A static prop with its own
+footprint in data (a story table, a fire ring) stays a `world_fixes.json` grass_clear entry.
+
+**Rice.** The young and ripe plots grow the web's rice (terrain/paddies.js, ricePlant.js) from the grass blades
+themselves: a hill every 0.46 m on rows 0.57 m apart (odd rows shifted 0.28), on the hills whose farm weight passes
+the web's 0.33 + 0.29 (1 − hash) cover test; the blades near a hill gather on it as one plant. That weight is the
+web's CPU farmWeight, whose shrine term keeps off Fran's forest glade (POI.forest, `Look.PADDY_SHRINE`), not the
+hometown's as for the ground paint and the grass (plotGLSL). On the web that weight alone also planted rice on the
+plots 64–125 m from the village, in the meadow's grass; the client takes the lower of the two weights (round 17), so
+rice stands only where the ground is painted a plot, and a bed near the glade stays bare and painted. Detail levels per tier
+(`Look.PADDY_LODS`, the web's paddies.js profiles): near / mid / reach m and the hills kept beyond near, high 7.2 / 21
+/ 60 m, every hill, one in 2, one in 5; med 6.2 / 17 / 50 m, 1 / 3 / 7; low 5.2 / 13.5 / 38 m, 1 / 4 / 9. A plant has
+near young 10 leaves, ripe 3 stems and 6 leaves (the web's); mid young 6, ripe 2 stems and 1 leaf (web 2); far young 2
+(web 3), ripe one stalk card twice as wide as the web's two (frame cost, below). A row's hills go in groups of the
+stride and one of them, by hash, takes the group's blades, so the far rings' few blades still make whole plants; the
+patch's evenly scattered blades (1 in 5, `grass_patch`) go first and the clumps make up the rest, so every plant gets
+about its count. Shapes and colours are ricePlant.js': a ripe stem (half-width 1.1 cm, mid 2.2, far 5.5) rises to its
+peak at two thirds of its length, then its panicle arcs over and hangs the tip 0.2 m lower and 0.3 m out, golden over
+the top third (grain shadow / grain / light across it); its leaves grow from 0.4 m up, widest halfway, the folded half
+0x858547 and the sunny half 0xc8b459; young leaves 0x337247 / 0x89b85d; all × (.95, .965, .95), the tops lighter as a
+gust runs over them (cropMaterial). Light is the web's crop material, not the grass look: a solid lit on the face
+toward the eye, rounded across a stem and folded across a leaf, rim .3, and (round 17) a little of the grass's
+back-light, so a field against the sun glows gold at its edges instead of standing as dark sticks (round 12 had none;
+before it, up-facing blades with the grass's full translucency read as pale straw). A far ripe plant (one stalk for
+the hill) takes its grain colour down to its middle, so a ripe plot reads golden from afar. The
+plants thin out over the 8 m before the reach, where the terrain's far rice paint (green rows, golden tops; its
+`paddy_reach`) takes over. Parity kit, isolated sweep against the web's frames: the ripe bed (`paddies_ripe`) d
+41.7 before round 12, 21.9 after. Cost: below ("Frame cost").
+`Look.PADDY_CROPS = false` turns the plants off (and the CPU mirror with them): the beds are then bare and painted.
+
+**Ground paint.** Where the blades are gone the terrain carries the web's ground (terrain/shader.js), fed once at load
+by `Look.terrain_ground` (the same settlement and farm rows, the bake's terrain noise): raked gravel rings round the
+hometown (0xcfc6b3, ridges every 1.14 m that tilt the normal and catch the light, darker at the rim and the walls),
+flagstone plazas (0xc2bcb0 / 0xa29c92, moss toward the rim, snow on the peak shrine), dirt yards (0xc6ab86 /
+0xa58c6c: worn pale middle, damp patches, cart ruts, leaves along the walls), lanes inside a settlement 0.7 m wider
+and paved, and the plots: flooded rice beds with the sky in them and darker hill spots, tilled furrows every 0.29 m,
+stubble with golden tops from afar (web 0x80673d / 0xa29853 stubble, 0x9d994a / 0xceaf58 tops), vegetable rows,
+grass dikes. The plot paint mixes in linearly with the farm weight, as on the web, so a plot's soft edge fades into the
+meadow instead of a hard stripe; the ripe and young beds take their far look (golden tops, green rows) in full from
+the rice's reach (`Look.paddy_reach`) on. The stone and soil details of the web (terrain/detail.js, baked at boot)
+are procedural here: cell noise for flagstones (0.68 m) and pebbles (3.6 cm), mip-mapped noise for grain, each
+blurred to its mean before it would alias. Open grass carries the web's lawn: tone drift (× 0.9 + 0.12 n3 + 0.08 n4),
+then the GRASS detail tile (2.4 m, blade strokes) and, in patches, the CLOVER tile (1.5 m), both made by
+`tools/look/gen-ground.mjs` from the web's detail.js and read in two tilings that swap by a noise (no visible repeat);
+their flower flecks take the region's petal colour (web meadowPattern.js), their cavity darkens the gaps, their relief
+tilts the normal (× 0.55, fading out from 20 to 38 m); since round 19 all of it at `LAWN_DETAIL` 0.55 of that. Near
+the camera the ground takes the shade between the roots (on a clear day the blades' own root colour since round 19, 0.7, 0.8, 0.86;
+the web's 0.6, 0.68, 0.74 before) and turns into the blade tops' colour from 3 to 32 m (× 0.6 of the web's GRASS_TOP, as
+the client's blades). So the crown country's lawns and a verge are painted grass, not a flat green. Cost against
+main's terrain shader (high, 1920×1080, in-process passes in ABBA order, machine loaded): within the noise on the
+crown lawn (−0.8 ms), a meadow (−0.4 ms) and the hometown street (+0.4 ms); round 3's gravel and plots cost +0.7–1.1
+ms on an idle machine.
+
+## The flower sea
+
+Chapter three's clearing (web flower-lands.js: 36 000 heads in bands of red, blue and yellow with pale and violet ones
+between, each on a 0.6–1.2 m stem, leaning to the sun). The bake draws a head as a 10-tri star 26–66 cm across on two
+crossed 3.5 cm stem cards. The look (setup) swaps both through `world.set_source_look`, without shadows (as the web's):
+
+- `flowerSea:heads` → `FlowerSea.head_mesh()` (105 tris): a clump of five heads, the main one on the stem and four on
+  3 mm stalks that leave the stem 0.32 m under its top, plus one bunch card and one bed (below). The instance colour picks the flower
+  (`render/flower.gdshaderinc` fl_species; the classes hold for the grey return's colours too): field poppy (10 cm, deep
+  cup, black blotches, the seed box), cornflower (7.5 cm, a ring of toothed funnels round a violet tuft; the violet
+  heads too), meadow buttercup (7.5 cm, a lacquered cup with a glint, its back yellow too), ox-eye daisy (7 cm, rays round a domed golden
+  eye) for the pale ones: garden-grown, a little larger than wild ones (round 17; before 9 / 4.5 / 5 / 5.5 cm, so from
+  the path the bed showed between the heads as flat pads). Each head is a cup shaped in the vertex shader per flower,
+  painted from `flower_heads.png` (value-led: dark petal bases, lit rims, veins, overlap shadows; procedural,
+  `tools/look/gen-flowers.mjs`), tinted by the band colour where `flower_heads_m.png` r says so, × 1.5 so the painted
+  lit rim no longer rings every head with pale (the centres keep their colour and dull with the grey return). Across a
+  band the petals run in light and deep patches (`mottle`: a 7 m noise, up to ± 30 % in value, a 16 m one drifting
+  warm / cool by a few %, per clump), so a band reads as a field of flowers, not a painted plate.
+- `flowerSea:stems` → `FlowerSea.stem_mesh()` (10 tris): a bowed strip 5 → 3 mm wide turned to the camera, with two
+  lance leaves low on it, tinted by the instance colour (so the grey return reaches them).
+
+Life size within 3.5 m of the camera. Farther, so the bands keep their colour mass across the sea, the heads grow (× 4
+by 30 m, clump spacing × 1.5), tilt toward the camera (`face`: up to 0.35 rad from 12 m to 40 m; before round 17
+0.75 rad from 6 m, so the mid heads faced the lens like stickers) and gain a little chroma against the haze (`far_sat`
+.35, was .6: the far bands read neon), and
+the bunch card (a 0.55 m card of painted side views crowded in its upper half, only its top 55 % drawn, × 1.8 far,
+turned to the camera, on 40 % of the band clumps and 15 % of the pale ones) fills the gaps between them; its flowers
+dissolve one by one as the eye comes within 3.5 m (none within 1.5 m).
+
+Under them lies the bed, so that from the broom (5–30 m) a band reads as one dense colour, like the strip fields of
+Shikisai-no-oka, with only a thin dark green between the heads: a 1.3 m tile (× 1.3 far) of life-size heads seen from
+above over the band's own dark leaves, looser toward its ragged edge (`render/tex/flower_bed.png`, 2×2 tiles of 512 px
+in the heads' order, + the same mask channels), lying flat 0.28 m under each band clump's stem top, turned by the clump's
+jitter, never under the pale and violet heads strewn between the bands (no lone pads), nor under a band clump that
+stands alone inside another band (about one in twenty: a yellow pad in the red; round 17). Those are found by
+`render/tex/flower_sea_bands.png`, the band that clearly holds each 0.625 m spot of the sea (`tools/look/gen-sea-bands.py`
+from the bake's heads; run it again after a bake that moves the sea). Seen from low it tips up toward
+the eye (never flatter than 26°); seen level it is gone (a low eye sees the heads and bunches side on, never a wall of
+faces), its heads coming one by one as the eye rises from 0.6° to 4° over it and as it is 3.5 to 8 m away (round 17;
+before 2 to 5 m, so flat yellow pads floated round her legs and cut through them), so the close shot stays airy. The
+bed's heads are shaded a little deeper in chroma (× 1.15 value, + .2 chroma; before × 1.2, + .35); a yellow bed is warmed toward gold (`bed_gold`:
+the grade turns a yellow in the heads' shade olive). The story's turn of a clump (K5 below) moves its bed only 30 %.
+What can't be seen costs nothing: far clumps thin from 25 to 45 m down to 60 % (the grown heads still close the sea),
+a far head (> 5 m) is one fan, far stalks (> 16 m) go, the stems lose their leaves past 10 m and go past 30 m.
+Alpha to coverage on MSAA tiers (scissor otherwise), mipmapped.
+Light: the toon bands and rim plus the sun through thin petals and leaves from behind. A soft nod in the world wind.
+Chapter three's moving heads (ep3_flowersea.gd) copy the head material and add their vertex block at the shader's
+`// K5` line; the stalks are pinned back to the stem after it.
+The grey return keeps the story's fade, lean and five-pointed silhouette.
+Dullness from .35 to .75 closes the side flowers. The main flower's two rings
+fold into a star with alternating points and notches, raised tips, fine veins and
+a recessed eye. The original stem-top pivot remains in effect for the story
+shader. The bunch and bed disappear. The segment counts are 10, 6, 5, 5, 5 so
+the same 105 triangles per clump serve both states. Living petals get a small
+pleat in the foreground. See the [island art guide](atlas.md).
+Loose petals (the broom's wake in flowers_beats.gd, the wind whirl in ep3_flowersea.gd): `FlowerSea.petals(p)` turns a
+CPUParticles3D into curved 4 cm cards (2.2–5 cm by scale) that tumble about their own axis and flutter, lit like the
+heads, the petal picked by the particle's band colour from `flower_petals.png`; the wake takes the band under her.
+
+## Seasons (the story's year round Fran's glade)
+
+Chapter one spends a year at Fran's cottage, and the story kit's season (K7, `systems/story/kit/story_time.gd`:
+`T.season`, event `story:season`, saved in `state.story.kit.season`) now shows on the land there. `systems/look/seasons.gd`
+(`G.sys("look").seasons`) follows it while chapter one's quest `apprentice` is active (`refresh()` on story:season,
+quest:started / updated / completed / skipped, story:free and game:start): winter and autumn fade in over 3 s when a
+step sets them (a jump cut, a load or a take's story jump sets them at once: `snap()`); spring, summer, `""` (the
+world's own), any other chapter, free travel and no quest are the look as it was. The saved season stays data: only
+the look is gated (a saved winter after chapter one shows nothing).
+Nothing new is drawn: the shaders change what they already draw, branching on the globals `mv_season` (x winter, y
+autumn, w the roof code's base) and `mv_season_rect` + `mv_season_map` (`render/look.gdshaderinc` `mv_season_at`).
+
+**The zone.** Centre = the box of the places of her year (`ZONE.anchors` in data/story/ep1/places.json: porch, line,
+table, bath, greens, woodpile, trunk, drill, sit spot, the four seasons' places, the ring, the lean-to), r = the
+farthest of them + 16 m (~56 m), then a 45 m fade whose edge wanders ±12 m with noise, so it never reads as a line.
+The season map is 1 m texels over the zone and its fade (234² RGBA8, built once in ~30 ms when a season first needs
+it): r = zone weight, g = fallen leaves round every broadleaf crown (crown radius × 1.5 + 1 m, instances.json), b = the
+underside of a roof (parts.json room shells: nothing under Fran's roof takes snow).
+
+| | winter | autumn |
+|---|---|---|
+| ground (terrain) | fresh snow (the story props' f3f6fa), patchy and ragged toward the edge, thin on steep rock, a touch of blue in hollows, trodden grey along the paths with earth in the ruts, a few glints in the sun within 26 m; no puddles or soak | the meadow dries toward olive and straw (68–100 % by patch, × (1.4, .86, .36), 20 % greyer); under the crowns a dull bed of old leaves with fresh red, orange, gold and brown leaves over it |
+| grass blades | 93 % gone under the same ragged cover, the rest under half height and dry straw with pale tips | dried like the ground; up to 75 % fewer and shorter where the leaves lie, the rest leaf-brown in places |
+| broadleaf crowns (cards) | bare once the zone weight passes 0.35 × the tree's hash (the edge of the fade mixes bare and green), 7 % of the leaves cling on dry brown (beech, oak) and shed the snow | by tree: the species' hue (birch, ginkgo gold; maple red; the others copper) shifted by the tree's hash through yellow-green, gold, orange, red, russet; the inside of the crown turns last |
+| conifers | needles darker, snow thick on every tier's top | stay green |
+| bushes, hedges | thinned 30 %, darker, snow on top | half go russet / gold |
+| ferns, flowers, reeds, crops | under the snow (85 %, 97 %), the rest dead brown with a cap | bracken copper; 60 % of the flowers over |
+| trunks, rocks, logs, walls, the baked buildings (toon `season_snow`) | snow on what faces the sky (roofs, rails, stones), never under a roof; trunks lose their summer green cast (grey bark; flora `season_kind` 4) | – |
+| rain | falls as slow, swaying round flakes (weather: `u_snow`), and a heavy sky (cover > .68) lets a few down; it soaks nothing | – |
+
+The world tags each instanced part with its kind (`World._season_of`: conifer, broadleaf, bush, trunk, fern, plant,
+rock) and broadleaf crowns with an autumn hue; `Look._world_flora` turns them into the flora shaders' `season_kind` /
+`season_hue`. Hand-built props (`Look.toon`, the story's own snow, the kit's `seasons` rows) are left alone.
+
+Real places: Black Forest and Bregenzerwald farmsteads in winter (snow on the roof and the woodpile, dark firs loaded
+with snow, bare beeches and maples, a few brown beech leaves clinging on, trodden lanes) and the same valleys in
+October (maples red, beeches copper, birches gold, firs dark among them, leaves thick under the crowns).
+
+Cost: no new draws, one texture read per vertex / fragment in the zone, only while a season stands (uniform branch).
+
+## Characters (render/cel.gdshader)
+
+The port follows the web's 2.1.0 cel path under its look hook (celmat.js + veilhook.js), term by term:
+
+- **Sun key plane** (web `celSunPlane`): one broad flat key, `threshold (cel_p.x − 0.5) · 1.6`, width
+  `max(0.043, fwidth · 1.3)`, a small turning value `0.56 + 0.37 · smoothstep(0.23, 0.79, N·L)` on the lit side and
+  `0.045 ×` a shade colour on the other (skin `(1.09, 0.88, 0.87)`, the rest a cool mix with the material's shade
+  tint). The cast shadow and the cloud shadow go into the key. The Moon is a band key mixed in by `mv_moon_k`. The old
+  `RE_Direct_Toon` (shade side ≈ half the sun) is now used only by lamps and other point lights.
+- **Ambient**: `mv_ambient` on the albedo pushed to saturation 1.12 (web `RE_IndirectDiffuse_Toon`), then the web's
+  FRAG_POST: the inside of double-sided garments (shader variant with `cull_disabled`), the garment hem gradient,
+  wardrobe cloth (`extras.shadeAmbient`) taking its own shade hue where the key does not reach, the sky rim.
+- **Face** (`extras.authoredFaceNormals`): the painted key mask in the head's frame (`face_key_mask`), not the mesh's
+  normals, with the edge light and the warm lift in the shade.
+- **Hair**: the depth tint toward the nape; silver hair (`extras.hairStyle` "silver-witch") keeps the sky light
+  neutral (no blue cast) and draws the painted lock planes; other hair gets the soft light-following band
+  (`extras.hairBand`, else from the hair mesh's top); black hair cools at night.
+- **Head frame**: the web reads the unskinned position. Godot skins before `vertex()`, so `systems/look/cel_head.gd`
+  writes the head bone's posed → bind transform per frame into the instance uniforms `head_x/y/z` of the face, hair
+  and eye meshes. `head_c` is the box centre of the Face surface.
+- **Units**: the light goes into `SPECULAR_LIGHT` with the albedo applied once in the shader (the engine multiplies
+  `DIFFUSE_LIGHT` by the albedo a second time).
+- **Outline** (web buildOutlines): weight face 0.45, hair 0.85 (her hair mesh × 0.65), witch hat × 0.12,
+  double-sided garments −0.85 (no pull toward the camera); none on blended or alpha-tested parts, eyes, face lines or
+  the back hair. The sky's HDR view has a negative `PROJECTION_MATRIX[1][1]`; the width takes its absolute value.
+  With the sign kept, the hull turned inward and its back faces covered the hair and the hat brim in ink.
+- **Broom**: one vertex-coloured mesh of 57 curled twigs in six bark tones plus side twigs and six twine wraps
+  (web journey-props.js), cel "cloth" like the web.
+
+### Surfaces (client only, round 17)
+
+The owner found the characters plastic: large flat areas all lit the same way, one broad fresnel glow on every edge,
+a tan face under the hat. From round 17 the client no longer follows the web here; the anime base stays (the key plane,
+the painted face, the outlines) and each surface takes light as what it is.
+
+- **Surface class** (`Look.SURF`, shader `surf`, `surf_k` = detail repeats per UV unit, sheen, gloss, detail
+  strength): `Look.surf_of(name, finish)` reads the web finish first (wool → wool, or felt on a hat; linen / voile /
+  stretch → cotton; leather; brass → metal; glass), then the part's name (`SURF_NAMES`: metal, gem, leather / sole /
+  boot / ankle / toe / book / satchel, ribbon / sash / accent → silk, hat → felt, coat / lining / turnback / edge →
+  wool), cotton otherwise; wood (her broom and wand) and unnamed parts keep the plain cel cloth. Skin, face, hair,
+  eyes and lines have no class.
+- **Relief** (`render/tex/char_detail.png`): read on the garment's own UVs, so it does not slide as she moves.
+  `Look._uv_metres` takes the median metres per UV unit over about 300 triangles of the surface, and the tile size
+  in metres comes from `SURF`: wool twill 4.5 cm (yarn 2.8 mm), felt fibre 5 cm, cotton 2.8 cm (yarn 0.9 mm), silk
+  2 cm, leather pebble 5 cm. Two reads: the fine pattern (r, g, b or a by class) and the a channel at 1/13.7 scale
+  (broad mottling). The relief changes the albedo (± `surf_k.w`), moves the key's terminator (wool 0.45, cotton /
+  silk / leather 0.35 of the relief; felt none, it made blotches) and lifts the sheen. It fades out from 4 to 14 m;
+  the far mips average to 0.5, so it adds no tone at a distance.
+- **Sheen** (wool 0.7, felt 0.35, cotton 0.3, silk 0.6): `(1 − N·V)^2.2` (silk ^4) on the lit side, in the cloth's
+  own hue lifted 30 % toward white, × 0.25–0.5 by the cloth's lightness. Dark wool gets a coloured fabric glow at
+  grazing angles; white cotton stays matte.
+- **Leather**: a broad soft highlight `(N·H)^8–30` broken by the pebble grain, plus a soft sky sheen on its upper
+  faces. **Metal**: diffuse × 0.45, the sky and the ground reflected (a bright upper band, a dark lower one, tinted by
+  the metal's hue), a tight glint and a broad one. **Glass / gems**: the sky reflected with fresnel, a sharp glint,
+  0.22 of the albedo as emission.
+- **Shade**: cloth takes its own shade hue where the key does not reach, its chroma pushed × 1.6 (a clear violet or
+  blue shade, not grey); other cloth mixes 60 % toward it. On the lit side cloth turns flatter than the web
+  (`0.62 + 0.31 · smoothstep(0.15, 0.75, d)` instead of `0.56 + 0.37 · smoothstep(0.23, 0.79, d)`).
+- **Skin**: the body's terminator is soft (width ≥ 0.1) with a warm band where it turns (light through the skin); the
+  fill in the shade is even and a little rosy (a warm fill on a warm skin went orange). **Face** (shading only, the
+  paint is untouched): the painted cut lighter and warmer `(0.43, 0.30, 0.29)` (was `(0.34, 0.245, 0.267)`), the cast
+  shade (under the hat brim) `(0.26, 0.2, 0.2)` (was `(0.061, 0.053, 0.060)`): her face under the hat read tan
+  (sRGB 160, 111, 96 at 10:30), now soft peach (191, 143, 128).
+- **Hair sheen band**: a Kajiya-Kay highlight around the strand's run. The run goes from the crown whorl over the head
+  and down its length (bind space → posed by the head frame → view, a vertex varying). Each lock shifts it by its
+  own noise (`v_hn`: the hair's painterly grain, vertical-stretched value noise in the head's frame, read again at no
+  cost), so the band's edge breaks lock by lock.
+  Full on the crown and fringe, 0.3 down the hanging lengths. It replaces the web's fixed ring; silver hair gets it too
+  (× 1.3 its extras strength, under the painted lock planes); other hair × 0.8 of its band strength.
+- **Crisp rim**: a line about 2 px wide (at 900 lines) on every silhouette, of the sky (normals facing up) and of the
+  key from the side or behind, in a mix of the surface's colour and hue (dimmed to 0.45 on near-black cloth, where a bright line read as neon).
+  Its width comes from
+  `(N·V) / fwidth(N·V)`, so it stays the same on a finger and on the hat brim. It replaces the broad sky fresnel.
+  Lamps use the same edge, in the surface's hue (the white lamp rim also read as plastic).
+- **Cost**: classed cloth only, 2 texture reads more per fragment (the fine relief and the broad mottling); skin, hair
+  and face add none. Hair: no new noise (the band's shift reuses the grain; the web ring drew one more value noise
+  per light), the band's maths per light.
+
+### Round 19: character render
+
+The owner wanted the figures to read like a clean, bright anime game in motion: crisp two-tone cloth with clear shadow
+shapes, coloured ink, a bright edge toward the light. The faces and hair are the owner's own work and stay exactly as
+they were: round 19 changes only skin and clothes (cel kinds 0 and 1: bodies, garments, accessories, the props drawn
+with the cel shader, and every NPC's), never the face, hair, eye or line branches, their meshes, paint or ink.
+
+- **Shade ramp**: the key on skin and clothes is crisp (the weave moves the terminator a third as much as in round 17;
+  width ≥ 0.05 on wool and felt, ≥ 0.06 on skin). The lit side is nearly flat with a faint turn
+  (`0.80 → 0.96` over `d` 0.1–0.8). The shade side keeps `SHADE_K` 0.4 of the key in its own hue (dark
+  cloth up to `SHADE_DARK` 0.58 below linear luminance 0.4, where the tone curve's toe would sink it; skin
+  `SHADE_SKIN` 0.34), so a fold in the sun keeps about three quarters of its lit value instead of dropping to the sky
+  fill: cloth turns cool lavender-blue
+  (`CLOTH_RAMP` mixed 35 % with the cloth's own shade hue), skin warm peach-pink (`SKIN_RAMP`). Under a cast shadow
+  that share drops to `CAST_K` 0.6 of it: a figure in a building's shade stays readable, and her own hat or arm
+  shades her like a painted shadow, not a hole.
+- **Crease shade** (`systems/look/char_ao.gd`): one occlusion value per vertex, baked once per model from its rest
+  pose on the GPU (a local RenderingDevice, two compute passes): every triangle of the model marks the 1 cm cells it
+  crosses in a bit grid, then every skin and cloth vertex sends 40 cosine-weighted rays over its normal's hemisphere,
+  20 cm at most (a near hit counts more). Stored as an R8 texture per surface, 512 texels a row, and read in
+  `vertex()` by `VERTEX_ID`, so the mesh is not rebuilt (its LODs and blend shapes stay). Below `CREASE` 0.62 the key
+  turns off with an anti-aliased edge (a painted shadow shape: under the collar, the bow and the belt, the chin onto
+  the neck, the hair over the shoulders, inside the skirt); the fill is lowered up to 26 % in the deepest creases, so
+  the shapes show in the shade too. Like a lightmap's shadow weight it is fixed to the model, not a light.
+  33–61 ms per model at load, once (the meshes are shared by every clone of a scene; `Look._ao_mats` keeps one
+  material per baked surface for all of them). None on the low tier, headless or without a RenderingDevice
+  (`has_ao` stays false).
+- **Height gradient**: the figure is lit from above, `0.84` at the feet to `1.03` at the head (bind-space height from
+  the head centre), on both the key and the fill; it replaces the web's garment hem gradient on clothes.
+- **White cloth**: the lit value of light cloth is held down by up to 13 % (lightness 0.5–0.85), so a white blouse
+  keeps its turn and shade under the tone curve instead of blowing out flat.
+- **Rim**: on skin and clothes the crisp rim of round 17 takes the key on the edges facing the light on screen (the
+  normal's and the light's screen directions), 0.95 of the key, half toward a light tint of the surface; the sky's
+  share drops to 0.7.
+- **Metal and leather**: metal adds a painted highlight, a hard-edged shape round the key's reflection
+  (`N·H` 0.84–0.88, × 1.4); leather's gloss is less broken by the pebble grain (`0.75 + 1.2 · relief`).
+- **Ink** (`render/outline.gdshader` `ink_k`): skin and clothes take a coloured ink, a darker and more saturated
+  version of their own colour (HSL `s·1.35 + 0.15`, `l·0.3 + 0.03` ≤ 0.24; the web's `s·1.15 + 0.08`, ≤ 0.2 read as
+  grey-black on every part): cream cloth draws a deep warm brown, navy a deep navy, red a dark crimson. 1.18 × wider
+  (`Look.BODY_INK`; the hat keeps its hairline). Face and hair ink unchanged.
+- **Strong colours in the shade**: the ramp's hue shift fades on saturated cloth (a yellow ribbon went brown under the
+  lavender), and the shade side's share of the key takes the albedo pushed to saturation 1.25.
+- **Measured** (sweep rows `tools/look/char_setups.json`, 1280×720, round 18 → 19, her pose held the same in both):
+  shade / lit value (sRGB luminance, same albedo, lit and shade told apart by a debug render of the key) on her
+  clothes 0.59 → 0.83 in the daylight close-up, 0.39 → 0.60 full length (the dark plum skirt 0.26 → 0.49: its shade
+  is mostly the crease under the waist and her arms' cast shadow), Fran's clothes 0.27 → 0.69; skin 0.64 → 0.74 full
+  length. The ink on her outline darkens the edge by 0.160 → 0.174 on average (median 0.089 → 0.108): about as dark
+  as before, now in the part's own hue and a little wider. Face and hair, ΔE2000 of a crop round them: 0.08 (face
+  0.27, hair 0.00, per pixel median 0); the NPCs' face crops 0.01–0.21. Cost in the close view
+  (`tools/perf/probe.gd` view `close`, part `her` hides her): the same draws and primitives as before (her figure
+  117 draws, 0.26 M primitives at high), one byte per vertex of crease texture, the bake once per model at load;
+  on the low tier no bake, only the shader's few dozen more instructions on skin and clothes.
+
+## Water
+
+The web island has one water plane at sea level (the sea, 镜湖, the rivers, the flooded trial lake); pools at other
+levels are separate bodies. `render/water.gdshader` follows web `water/glsl.js`:
+
+- **Waves**: three layers of the web's painted wave tile (41 m, 14 m rotated, 97 m rotated), traded by two slow
+  430 m macro masks into choppy and glassy patches, ×0.45 past 70–360 m, ×0.25 in sheltered water (the lake within
+  its radius, the moat ring, the trial basin while flooded: `calm_lake / calm_moat / calm_trial` from
+  `assets/world/water.json`, the basin follows `world.flooded`), ×0.3 in the shallows, falling off as 1/(1 + d/70);
+  the open-sea swell (gradient only: the client's plane is flat) and rain rings on top. Not ported: the rivers' flow
+  layer and current streaks (web `wFlow`), the broom's pressure waves.
+- **Colour and foam**: body by depth (the basin has its own greens), optical-path alpha, refraction of the bed tinted
+  by the shallows; lip, swash lines, fringe, whitecaps on deep open water, the wake trail.
+- **Reflection**: Schlick fresnel from 0.14 (0.25 calm); the mirror where it has a picture, else the analytic sky
+  (the dome's keys + fog at the horizon). Where the mirror shows land or trees (much darker than the sky there) the
+  fresnel is lifted to 0.38 as on the web, and glints, the Moon path and the eclipse ring stay off it. Glints: a broad
+  path (pow 22), crest glints (pow 165 × the tile's crest mask) and the crisp core (pow 980). Caustics (the tile's
+  Worley web, two scrolling layers) on beds shallower than 4.5 m within 120 m, day and dusk, refraction tiers only.
+  The far sea: long soft bands across the view past 70 m. Night: glowing motes at two depths, glowing ripple lines.
+- **The mirror** (`systems/water/mirror.gd`, web `water/reflect.js`): a SubViewport inside the 3D view (so it is drawn
+  first each frame), sharing the world, with a camera reflected across the plane (position, forward and up mirrored;
+  the picture is flipped left to right and sampled through its view-projection, `mirror_vp`). The water projects
+  each surface point into it and bends the lookup by the wave slopes, more with distance (×0.35 at her feet, full past
+  28 m). Since round 11 it draws no sky: its alpha is the cover, and the sky comes along the reflected ray (dome,
+  sky probe, the screen's own sky; docs/systems/water.md). Its environment is the sky's
+  without glow, SSAO, SSIL, SDFGI and volumetric fog.
+- **Clip**: Godot 4.7 has no oblique near plane. The near plane goes to where the steepest ray of the crop meets the
+  water (nothing nearer can show in a water pixel), and a height fog in the mirror's environment, 400/m from 3 cm
+  under the plane, turns anything under the water (the bed, the feet of islands) into a marker colour (magenta × 8).
+  The water shader takes the marker out and shows the analytic sky there (cloudless: a flat pale patch where an
+  island's foot hides the reflection behind it). The mirror has no distance haze of its own (a thin veil of the marker
+  cannot be taken out cleanly); the water surface gets the view's haze. Without the clip the trial lake's islands
+  stood on beige slabs of drowned ground.
+- **When it runs, crop**: docs/systems/water.md §When the mirror runs (since round 11 a 16 × 8 ray scan with an
+  occlusion test; no visible water, or the camera under the water: the mirror is not drawn).
+- **Left out**: the water itself (layer 19), the grass rings and wild flower wedges (layer 18, set by `systems/look`), fx (layer 20). Without
+  shadows (med), the sun (layer 17) is swapped for a shadowless copy on layer 16, which the 3D view never draws.
+
+Round 8 cost (the round 11 numbers are in docs/systems/water.md §Cost), on high (1280×720, the six matched captures): the mirror is 768 × 226–265 px (0.6 of the view, cropped to the
+water rows); 486–618 draw calls in it (the 3D view: 579–808), 353–400 shadow draws (the view: 399–441; 0 at night and
+on med), 0.6–0.8 M primitives (the view: 1.8–2.1 M). Open sea: 21 draws. Frame times could not be measured cleanly
+(the off-screen window is throttled), so these counts stand in.
+
+## Quality tiers (data/quality.json)
+
+| | low | med | high | ultra |
+|---|---|---|---|---|
+| render scale (FSR2 below 1) | 0.75 | 0.85 | 1.0 | 1.0 |
+| MSAA / FXAA | – / FXAA | 2× | 4× | 4× |
+| shadows | 2048, 2 splits, 120 m | 2048, 4 splits, 180 m | 4096, 260 m | 8192, 360 m |
+| flora shadow reach (rocks / trees, in view only) | 30 / 100 m | 42 / 150 m | 52 / 170 m | 52 / 170 m |
+| cloud steps | 4 | 6 | 8 | 12 |
+| SSAO / SSIL / SDFGI / volumetric fog | – | – | SSAO | all |
+| outline fade | 10 m | 22 m | 38 m | 38 m |
+| grass reach | 45 m | 100 m | 125 m | 125 m (1.3× density) |
+| water mirror (size per axis, refresh, sun shadows) | off (analytic sky) | 0.5, every 2nd frame, no shadows | 0.6, every 2nd frame, shadows | 0.75, every frame, shadows |
+
+There is no TAA (the web decided against it; outlines shimmer less without it). Desktop only.
+
+**Frame cost** (round 10, `tools/perf/`, 1920×1080, Apple M5 under Metal, off-screen). Godot's GPU timers read 0
+on Metal, so the probe (`tools/perf/probe.gd`, run by `tools/perf/run.sh`, summed up by `tools/perf/report.py`) stands
+the heroine at fixed views (meadow noon, deep wood, City of Magic street, the river with the mirror, the flower sea,
+the city at night, the look test's wide view) and reads two GPU numbers per view: **own** = this process's GPU time
+per frame (ioreg's per-client `accumulatedGPUTime` read round 48 back-to-back draws, 3 times; steady to a few % over
+hours) and **burst** = the interval of back-to-back draws, the frame's GPU time on the shared GPU. On the dev Mac
+WindowServer holds ~60 % of the GPU all the time, so burst ≈ 2-2.5 × own and drifts up to 25 % within minutes: compare
+burst only between runs taken back to back. Own may miss vertex-only work (blades the shader clears: in the city, the
+grass rings cost 13 % of the frame by burst, 2 % by own), so trims of vertex work are judged by paired burst runs.
+CPU (systems' process pass + one physics step) is 2-7 ms on every tier.
+
+- Look test wide view, own ms, before round 7 → after round 9: high 22.3 → 22.2, ultra 34.6 → 35.1 (low ~8 → ~10,
+  med ~15 → ~16 from the 1 s ioreg samples). The old whole-frame numbers (low 10.0, med 16.7, high 28.3, ultra
+  85.3 ms) were taken on-screen with that background load.
+- Rounds 7-9 (paired burst runs, 3 each): tier means low +11 %, med +6 %, high −1 %, ultra −4 %. The foliage views got
+  cheaper on med and up (flora mips, PCSS off, high's volumetric fog off); the city grew on every tier (+27..+34 %),
+  the river on high +19 %, the meadow on low +18 %.
+- What the parts cost on high (main, own ms and share of the frame): the water mirror 5.7-7.9 ms (19-23 %) where it
+  is on, in the city too, where no water shows (281 draws, 4.8 M primitives; the column scan
+  does not test what stands between the camera and the water); the grass rings 1.6-3.0 ms (7-12 %, burst 5-16 %); SSAO 0.7-4.4 ms; the flower rings 0.7-1.9 ms (2-7 %,
+  burst 3-12 %); surface detail, lamp pools and the mark map stay within the noise (< 0.6 ms).
+- Trimmed in round 10: grass rings and flower wedges wholly inside a bare box (the City of Magic, a room floor) are
+  hidden (`_grass_hide_bare`); the shader cleared every blade there but the vertices ran. City street: high burst
+  58.4 → 52.1 ms (−11 %), low 25.1 → 19.9 ms (−21 %); the shots match outside the wind and the clouds.
+- Rice to the web's reach (round 12; the parity kit's ripe-paddies view on high, own ms, the round's shader at 16 m
+  and the new one alternating per sample of 32-64 draws, 6-8 pairs; the GPU was shared with three other probes and
+  WindowServer at 100 %, single samples ran 2.7-17 ms): the web's levels to 60 m with the web's blade counts read
+  +1.07 ms median pair difference (+19 %, minimum 3.65 → 4.21); with fewer mid and far blades (mid ripe 2 stems and
+  1 leaf, far one stalk) the minimum is 2.74 → 2.76 ms (+1 %), median difference +0.4 within the noise (IQR
+  −0.8..+1.3). The meadow view (no rice) as the control read −0.72 ms (noise). Low (38 m, before the cut): paddies
+  +0.70 ms, the meadow control +0.70 too. Paired runs on a quiet GPU should confirm.
+- Round 17 (clear air, grade, weathering, glass; main vs the round's build alternating, 2-4 runs each, meadow and
+  City of Magic street, no other probe on the GPU): high own ms meadow 21.9 → 23.0 (+5 %), city 23.1 → 24.0 (+4 %),
+  burst +2.5 %; with `weathering` off for the run the city reads 23.4, so the wall weathering and window glass cost
+  ~0.6 ms where walls fill the view and nothing in the meadow; the grade's look power and the thinning air are a few
+  ALU per pixel. Low (no weathering): meadow 11.6 → 12.1, city 14.1 → 14.4 (+1..4 %, within the run-to-run spread
+  of ~3 %). Draws, primitives and VRAM unchanged (the rich surface library has the web library's size and format).
+- Open: the mirror where buildings or hills hide all the water (an occlusion test in `water_columns`); ultra (SDFGI + SSIL +
+  volumetric fog + 8192 shadows) stays meant for desktop GPUs. Cheap wins for a later round: the cloud trace at
+  quarter resolution with temporal reuse, fewer near-ring blades on med and high, a smaller sky radiance cubemap (it
+  is never sampled), ultra's SDFGI cascades.
+
+## Verify
+
+- `tools/test.sh --only=look`: systems registered, tiers, material conversion, world hook rows, the day clock,
+  water levels, round pools, where grass stays off (home and cottage floors, the reed tarn, the hometown square
+  and street, the city, the crown ring, the flower sea, a rice plot, tilled soil and a vegetable bed, an open meadow
+  point, the rings' pick at home and in the meadow, a pond added and removed), the terrain's settlement and farm
+  rows (`Look.terrain_ground`), the crown looks and surfaces of the baked flora, the crop fields' paint, the flower
+  rings (wedges, flower mode, the sprays' sizes).
+- Shots of the ground paint and the rice want the near terrain at full detail: give `tools/shot.sh` 400 frames (at
+  200 the tile under a far start can still be a coarse level, and its hollows hide the short rice leaves).
+- Frame cost per tier: `tools/perf/run.sh .tmp/perf/runs/<name>.jsonl high --perf-views=meadow,wood,city,water,flowers`
+  (one tier per run; `--perf-parts=mirror,flowers,grass,surface,ssao,marks,lamps` switches each part off in turn), then
+  `tools/perf/report.py .tmp/perf/runs/*.jsonl [--parts | --growth=old,new] [--metric=own|burst]`. Check first that no
+  other Godot or headless Chrome runs (`pgrep -fl "godot|Godot|chrome-headless"`).
+- One off-screen run for every view plus the per-tier timing:
+  `tools/godot.sh --path . --resolution 1x1 --position -30000,-30000 -- --offscreen --size=1920x1080 --look-test --look-shots=name:hour:view,… [--look-perf]`
+  (views hero / wide / water / props). The test patch sits at the web capture spot (−455, 150). The world-space
+  cloud field changes with place, so this lines the clouds up with the web captures from
+  `node tools/play.mjs --params "pos=-455,150"` in the web repo.
+- The parity sweep (`tools/audit/sweep/`): 26 setups in `setups.json` shot on both sides with the same camera, hour and
+  weather. `probe.sh <prefix>` shoots the client and `web/shoot.sh <prefix>` the web edition into `.tmp/sweep/img/`, one
+  Godot process or one `play.mjs` page per setup. `measure.py <web prefix> <client prefix>` prints the mean sRGB of each
+  patch in `patches.json` and its distance d to the web; `sheet.sh` lays the frames side by side;
+  `--probe-variants=pre:spec;…` adds A/B toggles inside a row (`noveil`, `nogate`, `noshadow` …, list in `probe.gd`
+  `_variant`). Before round 12 one process ran every row, and a row inherited the sky clock, weather, story state and
+  caches of the rows before it (home_square low_left d 163 in a round 10 full run, not alone). `--shared` still runs
+  every row in one process, faster, but water ripples, wind, fidgets and fire follow that process's clock, so its rows
+  are not independent. Each row holds the sky at its hour (`sky._hold_h`, the `--hour` hold; on the save's clock alone a
+  story beat's hour won), clears elements and fx, and times a cast in game time like the web's `G.time.t`, so a hitstop
+  doesn't shift the frame. NPC rows also write `<prefix><setup>.json`: a face box that follows the face (the
+  `J_Adj_*_FaceEye` joints' midpoint 4.5 cm down, on both sides) and the eyes' height over the stand point. `measure.py`
+  uses the box in place of the fixed rect, which landed on hats and hair whenever the framing moved (`--fixed` keeps the
+  rects, for older sweeps). A setup shot alone and in a full run lands within d 0.6 per patch (round 12: cottage_out,
+  home_square, city_night, witch_close). Web runs repeat within d 6, except the fire rows (flames step by wall-clock
+  frames: d ~40 at 0.3 s, ~15 at 0.9 s between runs, though `capture_body.js` seeds `Math.random` from the cast), which
+  round 12 measured against the mean of four web runs, and Fran's face, whose head pose varies between web runs. Water
+  rows repeat on each side, but the two sides' ripple phases are unrelated.
+
+## Not ported yet (round 1)
+
+- Character detail: smoothed (welded) hull normals for the outline, the face's night bounce
+  palette, the lantern split of the sky light (web celLastLum). Blended parts (eye highlights, face lines) draw as
+  alpha-scissor cut-outs.
+- Contact shadows, city mist, the Veil palettes (unused in 2.1.0). (Cloud light shafts: round 11, `docs/systems/weather.md`.)
+  Volumetric fog is off on high since round 7: with no ambient injected it absorbed the distant land and the sky
+  (sky_affect) into a dark grey veil, about 50/255 darker on the horizon than the web.
+- Instanced flora: the bake's glow is not applied yet. The procedural trees' trunks (broad, pine, oak, beech,
+  hawthorn, apple, ancient, dead) are wound against their normals in the bake, so their camera side takes the far
+  wall's normal (as the web's front-side culling shows it; round 11 lit it with its own normal instead and the
+  cottage trunk went orange where the web's is dark brown, so it stays). A meadow trunk in its crown's shade no
+  longer turns navy (round 10: the web's near
+  fog fade); a far one (~50 m) stays darker than the web's (cottage_out 22,19,21 vs 43,27,23). World texture
+  `repeat` and `offset` are ignored. A tree group's crown shadow is see-through, dappled with lit gaps, where the
+  web's lies nearly solid (round 13, the cottage from 70 m up at 10 h: same sun, same reach and direction), so the
+  meadow in front of the cottage stays lit (cottage_out low_right 127,164,83 vs web 85,129,54); the cards' shadow
+  coverage (alpha, card size or count in the shadow pass) is the suspect, not the sun.
+- The web's aerial perspective as a tint of the lit colour (its value toward the fog's, blue depth by day): `FOG`
+  blends toward one colour, so the clear-day air stands in with more fog (`mv_air`).
+- Water: the rivers' flow layer and streaks, the broom's pressure waves and their foam, the web's sky hemisphere
+  texture (the mirror's own sky stands in; off the mirror, the analytic sky, without the web's exact AgX).
+
+## Close portraits and landscape
+
+The [character and landscape review](atelier.md) records the extra hair and costume surfaces, close-shot focus,
+secondary lighting, foliage culling, six-view measurements and repeatable camera rows. `Actor.create` fits the
+shared head and its normalized blend targets before material conversion. The original vertex indices, UVs and rig
+are preserved. `cel_head.gd` updates the head frame from the skeleton's final pose, including animation modifiers.
+The expression reel and the four views in `tools/look/atelier_face.json` check both the surface and the paint.

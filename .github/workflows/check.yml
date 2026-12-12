@@ -25,18 +25,55 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
       - run: node tools/acceptance/mod-logic.mjs
-      - run: npm run release
+      - run: node --test tools/client-web.test.mjs
       - run: node tools/journey/check-fit.mjs
       - run: node tools/acceptance/guild-logic.mjs
+      - run: node --test client/tools/web/download.test.mjs
+      - name: Verify the published preview and build both entry points
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(node -p 'require("./site/release.json").tag')
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/preview.json"
+          node tools/entry.mjs metadata "$RUNNER_TEMP/preview.json"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p majo-web.zip -D "$RUNNER_TEMP"
+          node tools/entry.mjs web "$RUNNER_TEMP/majo-web.zip"
+          mkdir -p dist/play
+          unzip -q "$RUNNER_TEMP/majo-web.zip" -d dist/play
+          node tools/client-web.mjs stage
+          npm run verify:web
       - name: Upload playable site
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
 
+  windows:
+    name: Windows preview save and reload
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/'))
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the actual download in a clean profile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = (Get-Content site/release.json -Raw | ConvertFrom-Json).tag
+          gh release download $tag --repo $env:GITHUB_REPOSITORY -p majo-windows.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tools/entry.mjs windows majo-windows.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive majo-windows.zip preview
+          $game = Get-ChildItem preview -Recurse -Filter majo-client.exe
+          python client/tools/ci/smoke.py $game.FullName "$env:RUNNER_TEMP/smoke"
+
   deploy:
     name: Publish game to GitHub Pages
-    needs: build
+    needs: [build, windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

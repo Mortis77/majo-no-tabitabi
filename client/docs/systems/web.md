@@ -1,0 +1,49 @@
+# Browser distribution
+
+Desktop and Web export the same Godot game. The shared scene, episode definitions, world, physics, input actions, score and save schema live on the client branch. Put new gameplay there. The public branch owns the site commands and Pages deployment. Its older source tree still supplies reproducible data conversion and world baking through the revision in `tools/ci/web.lock`. A browser build does not package or run the old JavaScript game.
+
+## Build from the client
+
+Use the matching 4.7.2 release templates, including `web_nothreads_release.zip`. Follow the source setup in the [README](../../README.en.md#run-it-from-source) with a separate clean checkout of the pinned data revision. Install Python 3.10 or newer and Node 22.12 or newer. On macOS the builder calls `tools/godot.sh`. On Linux set `GODOT` to the editor binary. From the client root, run the following after `tools/ci/prepare.sh`.
+
+```sh
+tools/ci/map-bake.sh
+python3 tools/web/build.py --web ../majo-web --out builds/web
+python3 -m http.server 8751 --bind 127.0.0.1 --directory builds/web
+```
+
+The map bake reuses a complete set. For each publish use a fresh output folder. The Python tool does a headless import, collects licence notices, exports the Web preset into a temporary directory and packages the result. Its optional `--raw` argument reuses an existing export with its own `notices.txt` when only the shell is changing. The site includes the game, font, source-asset, music and engine notices.
+
+From the public checkout, set `MAJO_CLIENT` to this prepared client directory and `MAJO_WEB` to the pinned source directory if separate. `npm run release` invokes the same builder into a staging directory. It checks every chunk, reconstructs the two hashes in order and swaps in the new `dist/` only on success. `npm run verify:web` checks an existing distribution. `npm run serve` serves the last build. Refreshing a page alone does not rebuild the game.
+
+## Hosting and recovery
+
+Use HTTPS or loopback and serve JS modules as JavaScript. The site works under a path prefix. Keep `index.html` revalidatable. The SHA-256 filenames under `pieces/` and versioned JS folder can use long immutable caching. Deploy them before the new index. Serve each binary as opaque bytes without setting Content-Encoding to gzip. A single-threaded template works without cross-origin isolation, custom server code or a service worker.
+
+The exporter cuts content-defined pieces between 1 and 4 MiB with a shorter last piece. Each block uses gzip only if that saves at least one percent. The loader retries transient failures, bad lengths and digest mismatches. Each piece gets up to four attempts and an 18-second timer that restarts on received data. Permanent HTTP failures surface immediately. The concurrency limit is three on coarse pointers or slow connections, seven over HTTP/2 or HTTP/3, five otherwise. The Cache API holds verified compressed data separately per site path. A reload rechecks and reuses intact pieces. Only a complete load prunes obsolete entries. Storage denial and quota exhaustion degrade to network reads.
+
+The WebAssembly and PCK together require about 478 MiB of first-visit transfer in this build. The compressed cache is optional. All content must be present before entering the game, and browser memory must also accommodate decompression, the virtual file system and graphics. There is no offline launch guarantee. A low-memory phone may close the tab. The shell waits for a tap on touch or data-saving connections. Test the final distribution on target devices.
+
+## Platform adapter
+
+* `tools/web/` owns the HTML, sizing, cache, progress and browser events. The loader binds the official engine script to a private fetch function for the verified WASM and installs the verified PCK through Godot's file API. It leaves other requests alone. Browser copy comes from the same locale files as the game.
+* `systems/save/web.gd` routes touch through existing input and UI actions. A canvas click requests pointer lock. If the browser refuses, right drag turns the camera. Map and pause release capture. Touch works best in landscape. Menus and conversations remain Godot controls.
+* The host reuses the legacy localStorage keys `majo_no_tabitabi_episodes_save_v1` and `majo_no_tabitabi_settings_v1`. Save validation and overwrite prompts stay in the client. Save on page hide is best effort. Retain the same browser profile, scheme, host and port to see a previous web save. The desktop save and other origins remain separate. The stock template and unavailable localStorage use Godot's normal user directory.
+* Web defaults to low unless settings specify an existing tier. WebGL 2 uses Compatibility with a capped pixel area, up to 2x MSAA, no temporal upscaling, volumetric fog, screen-space ambient occlusion, global illumination or planar mirror. The sky, depth reconstruction, character and effects shaders share their visual algorithms across renderers. A few materials and instance attributes use a different representation on WebGL.
+
+## Acceptance
+
+```sh
+node --test tools/web/download.test.mjs
+node tools/web/smoke.mjs builds/web .tmp/check-home
+node tools/web/smoke.mjs builds/web .tmp/check-market --city
+node tools/web/smoke.mjs builds/web .tmp/check-touch --touch
+```
+
+The smoke test uses an installed Playwright and its Chromium. Set `PW` to the Playwright package directory and `BIN` to an isolated test executable if needed. Each run uses a temporary profile, a nested local URL and a synthetic legacy save. The test interrupts a WASM request and corrupts a PCK response. It checks continue, play, map, movement, save, cache reuse and loading again. Touch emulation covers tap and joystick input. It cannot establish phone performance or real pointer-lock permission.
+
+## Release order
+
+1. Client CI rebuilds the locked data, runs the game tests and exports all targets. Its static `majo-web` artifact has a 90-day retention period.
+2. For the first handoff, obtain a successful push or manual run on `godot-client` with that artifact before enabling the public branch workflow. The Pages job on `main` fetches the latest successful candidate, validates it and publishes only after verification. If the artifact is missing or expired the job fails safely. Run client CI again to replace it.
+3. For later updates, run the Pages workflow on `main` after the intended client candidate passes. Keep a copy of the previous verified distribution for rollback.
