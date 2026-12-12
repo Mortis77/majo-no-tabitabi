@@ -1,0 +1,35 @@
+# Android client preview
+
+The Android export uses the same Godot project, scenes, Jolt simulation, quests, music, game saves and generated assets as the other clients. It builds a self-contained ARM64 APK for local testing. Its separate package name is `io.github.shoalrat.majo.preview`. The package requests vibration only. It has no network updater, account or cross-device storage.
+
+## Running and testing
+
+Use a 64-bit ARM Android device with OpenGL ES 3 support. The current template declares Android 7.0 (API 24) as its minimum and targets API 36. The minimum is an installation constraint. Large scenes still need a capable phone. Test frame pacing, thermals, touch latency, screen cutouts and vibration on physical devices before wider distribution.
+
+Run from `client/` with the shared assets and the pinned Godot version.
+
+```sh
+tools/godot.sh --headless --path . --import
+tools/godot.sh --headless --fixed-fps 60 --path . -s res://tests/runner.gd -- --nosave --android-preview --only=test_touch
+tools/test.sh --nosave --only=test_ui
+tools/test.sh --nosave --only=test_onboarding
+tools/test.sh --nosave --only=test_smoke
+```
+
+`--android-preview` exercises the mobile budget and UI on a development host. Touch tests send actual Godot screen events. Only Android receives OS Back, haptics, the frame cap and the app pause notifications. Match the APK renderer in a host capture with `--rendering-method gl_compatibility` and follow the off-screen capture instructions in `AGENTS.md`.
+
+## Input and lifecycle
+
+- `systems/save/handheld.gd` selects the profile after reading settings and before world creation. Android-only project overrides keep the app in landscape and disable automatic touch-to-mouse translation.
+- `ui/screens/touch.gd` owns each pointer by index. Left-side drags use a floating analog stick with a 9% dead zone. Right-side drags and drags on attack or cast control the camera. A short jump lasts at least 180 ms. Tapping sprint latches it. Flight replaces dodge with descent. New skills appear as they unlock.
+- Tap the spell switch to cycle. Hold for 260 ms for the wheel, then tap a slot, or flick and release. A held skip only works for skippable scenes. The journal lesson counts 180 units of camera movement.
+- Modals get one UI pointer. Pinching the map cancels the pending pin and zooms at the midpoint. Back dismisses the wheel or current panel and opens pause during play. Leaving the app releases held actions and pauses active play. Backgrounding during gameplay or the pause menu invokes the existing save path. Dialogue and cutscenes keep the normal safe checkpoint rules.
+- The compatibility profile caps only the 3D view at 720, 900 or 1080 lines with an aspect-aware width limit. Text and controls use the window resolution. Tier changes apply on the next load. On Android the default is low at a 30 FPS limit. The optional 60 FPS limit changes live. The simulation stays at 60 physics ticks. Full-screen menus reuse the last 3D frame. Phones keep at most twelve high-detail map tiles because the shared BC1 tiles expand on GLES.
+
+## Building the preview on macOS
+
+1. Prepare the normal shared client assets, including the map bake, world, imported resources, and generated data. Install the official Godot 4.7.2 Android release template alongside the other export templates. Use JDK 21, Python 3, OpenSSL, Android platform-tools and build-tools 36.0.0.
+2. Set `ANDROID_HOME` if the SDK is outside the standard macOS location or the local preview cache. `JAVA_HOME` and `ANDROID_BUILD_TOOLS` override detection. Run `bash tools/android/build.sh`. It uses an isolated temporary editor profile, verifies required assets, restores the template's themed icon alias, aligns for 16 KiB pages, signs, and checks the launcher, ABI and permissions.
+3. Install `builds/export/android/majo-preview-arm64.apk` on a test phone. Check first boot, the controls page, a new journey, movement, focus loss, Back, map pinching, and continuing the previous position after an in-place install. Use `adb -s SERIAL install -r builds/export/android/majo-preview-arm64.apk` when testing with an explicitly selected device.
+
+The first build creates the preview identity under `$HOME/.local/share/majo-android/preview` unless `MAJO_ANDROID_PREVIEW_KEYS` points elsewhere. Preserve and back up that directory securely. Never commit or distribute the private key or password. Android requires the same package and signing identity to upgrade without uninstalling. Increase the Android version code and version name in the preset for each distributed update. Public distribution and store signing are separate decisions.

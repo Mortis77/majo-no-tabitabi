@@ -1,6 +1,6 @@
 extends Node
 ## Input: the web edition's named actions (src/core/input.js BINDINGS) as a Godot InputMap, plus a virtual source by
-## action name (tests, captures, a future touch layer) and the gamepad.
+## action name (tests, captures, the Android touch layer) and the gamepad.
 ##
 ##   var inp = G.sys("input")
 ##   inp.held("sprint")  inp.pressed("jump")  inp.released("attack")      # gameplay actions are silent unless G.mode == "play"
@@ -64,6 +64,7 @@ var move_y := 0.0
 var any_pressed := false
 ## true while the mouse is captured (pointer lock).
 var locked := false
+var touch := preload("res://systems/save/handheld.gd").enabled()
 
 var _default_lists: Dictionary = {}
 var _default_keys: Dictionary = {}
@@ -209,6 +210,8 @@ func take_look() -> Vector2:
 
 ## Human-readable label of an action's first key ("E", "Shift" …): the locale key core.key.<code> when there is one.
 func key_label(action: String) -> String:
+	if touch and G.has_text("ui.touch.key." + action):
+		return G.t("ui.touch.key." + action)
 	var list: Array = bindings.get(action, [])
 	var c: String = list[0] if list.size() > 0 else ""
 	return code_label(c)
@@ -320,7 +323,7 @@ func _stop_motor() -> void:
 
 
 func pulse(weak: float, strong: float, duration: float, rank: int) -> void:
-	if _pad < 0 or _headless or G.mode != "play" or G.params.has("offscreen") or not setting("vibration", true):
+	if (_pad < 0 and not touch) or _headless or G.mode != "play" or G.params.has("offscreen") or not setting("vibration", true):
 		return
 	var now := Time.get_ticks_msec()
 	if now < _motor_until and rank <= _motor_rank:
@@ -328,7 +331,10 @@ func pulse(weak: float, strong: float, duration: float, rank: int) -> void:
 	var sec := clampf(duration, 0.015, 0.12)
 	_motor_until = now + roundi(sec * 1000.0)
 	_motor_rank = rank
-	Input.start_joy_vibration(_pad, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), sec)
+	if _pad >= 0:
+		Input.start_joy_vibration(_pad, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), sec)
+	elif touch and OS.has_feature("android"):
+		Input.vibrate_handheld(roundi(sec * 700.0), clampf(maxf(weak, strong), 0.15, 1.0))
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -355,6 +361,19 @@ func release_pointer() -> void:
 
 
 # ---- virtual source (tests, captures, touch) ----------------------------------------------------------------------
+
+## A cancelled finger must not leave a queued press to fire after a menu closes.
+func cancel_touch(action: String) -> void:
+	_vheld.erase(action)
+	_vpend_down.erase(action)
+	_vpend_up.erase(action)
+	_vpressed.erase(action)
+	_vreleased.erase(action)
+	_vframe_pend.erase(action)
+	_vframe_upend.erase(action)
+	_vframe_down.erase(action)
+	_vframe_up.erase(action)
+
 
 func sim_down(action: String) -> void:
 	if not _vheld.has(action):

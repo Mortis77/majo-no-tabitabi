@@ -280,6 +280,9 @@ func _build_view() -> void:
 	view.world_3d = root_vp.find_world_3d()
 	view.use_hdr_2d = true
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	if G.quality.get("mobile", false):
+		G.mode_changed.connect(_mobile_view)
+		_mobile_view(G.mode)
 	view.audio_listener_enable_3d = false
 	view.gui_disable_input = true
 	view.positional_shadow_atlas_size = root_vp.positional_shadow_atlas_size
@@ -294,7 +297,7 @@ func _build_view() -> void:
 	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
-	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if G.quality.get("mobile", false) else CanvasItem.TEXTURE_FILTER_NEAREST
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tr.texture = view.get_texture()
 	_view_layer.add_child(tr)
@@ -305,10 +308,19 @@ func _build_view() -> void:
 	RenderingServer.frame_pre_draw.connect(_sync_view_camera)
 
 
+## Keep the last frame when a full-screen menu covers the scene. The title
+## has its own artwork. Leaving either resumes rendering before the fade.
+func _mobile_view(mode: String) -> void:
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED if mode in ["title", "menu", "boot"] else SubViewport.UPDATE_ALWAYS
+
+
 ## The view renders at the root's real pixel size (its render target), not the UI's stretched 1280×720 canvas size.
 func _resize_view() -> void:
 	var s := get_viewport().get_texture().get_size()
-	view.size = Vector2i(maxi(int(s.x), 1), maxi(int(s.y), 1))
+	if G.quality.get("mobile", false):
+		view.size = preload("res://systems/save/handheld.gd").render_size(s, str(G.quality.name))
+	else:
+		view.size = Vector2i(maxi(int(s.x), 1), maxi(int(s.y), 1))
 
 
 ## Only close, narrow-angle shots get a soft background. The strongest centred face wins.

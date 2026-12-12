@@ -796,7 +796,7 @@ func _build_side() -> void:
 	_legend("place", "chart.visited")
 	_legend("clue", "chart.legend")
 	_legend("q", "ui.map.legendQuest")
-	U.tlabel(side, "chart.help", {}, "body", 12.5, T.INK2, 500, 0.0, false, 1.3)
+	U.tlabel(side, "android.map.help" if ui.touch != null else "chart.help", {}, "body", 12.5, T.INK2, 500, 0.0, false, 1.3)
 	foot = K.hbox(side)
 
 
@@ -1001,8 +1001,16 @@ func _build() -> void:
 	for c in foot.get_children():
 		foot.remove_child(c)
 		c.queue_free()
-	var hl := U.hint_line(null, "ui.menu.hintMap", {"ok": ui.input.code_label("Enter")}, 12.0, T.INK3, true, true, 0.04)
-	foot.add_child(hl)
+	if ui.touch != null:
+		var center := U.button(foot, G.t("android.map.center"), "", false, false, 15)
+		var clear := U.button(foot, G.t("android.map.clear"), "", false, false, 15)
+		center.custom_minimum_size = Vector2(108, 40)
+		clear.custom_minimum_size = Vector2(108, 40)
+		center.picked.connect(_recenter)
+		clear.picked.connect(func(): pin_at(Vector2.INF))
+	else:
+		var hl := U.hint_line(null, "ui.menu.hintMap", {"ok": ui.input.code_label("Enter")}, 12.0, T.INK3, true, true, 0.04)
+		foot.add_child(hl)
 	_dirty = true
 
 
@@ -1127,6 +1135,14 @@ func _player() -> Dictionary:
 		var f := -G.camera.global_transform.basis.z
 		return {"pos": G.camera.global_position, "cam_yaw": atan2(f.x, -f.z)}
 	return {"pos": Vector3.ZERO}
+
+
+func _recenter() -> void:
+	_fly = null
+	_focus_player()
+	view.zoom = maxf(view.zoom, 1.6)
+	_clamp_view()
+	_dirty = true
 
 
 func _focus_player() -> void:
@@ -1338,7 +1354,7 @@ func _on_view_input(e: InputEvent) -> void:
 				_fly = null
 				_drag = {"x": e.position.x, "y": e.position.y, "cx": view.cx, "cz": view.cz,"moved":false}
 			else:
-				if _drag!=null and not _drag.moved and e.position.distance_to(Vector2(_drag.x,_drag.y))<4.0:
+				if not e.canceled and _drag!=null and not _drag.moved and e.position.distance_to(Vector2(_drag.x,_drag.y))<4.0:
 					_click(e.position)
 				_drag = null
 			accept_event()
@@ -1619,10 +1635,7 @@ func keys(inp) -> void:
 	if inp.code_pressed("KeyX"):
 		pin_at(Vector2.INF)
 	if inp.confirm(false):
-		_fly = null
-		_focus_player()
-		view.zoom = maxf(view.zoom, 1.6)
-		moved = true
+		_recenter()
 	if moved:
 		_clamp_view()
 		_dirty = true

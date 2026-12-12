@@ -280,7 +280,7 @@ func _reveal_one(o: Dictionary) -> void:
 		l.desc.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 		l.desc.add_theme_constant_override("shadow_offset_y", 1)
 		l.desc.add_theme_constant_override("shadow_outline_size", 3)
-	l.go = hint_line(R, "ui.learn.continue", {"key": ui.input.key_label("interact") if ui.input else "E"}, 14,
+	l.go = hint_line(R, "ui.learn.continue", {"key": ui.input.key_label("confirm" if ui.touch != null else "interact") if ui.input else "E"}, 14,
 		Color(1, 247 / 255.0, 232 / 255.0, 0.7), 0.14, false, 6.0)
 	l.go.modulate.a = 0.0
 	R.gui_input.connect(func(ev):
@@ -535,7 +535,7 @@ func _open_end(d: Dictionary, lines: Array, vertical: bool, phase: String, at: f
 	e.fin.modulate.a = 0.0
 	# the roll (built when its phase begins)
 	e.roll = null
-	e.go = hint_line(R, "ui.ending.continue", {"key": ui.input.code_label("Space") if ui.input else "Space"}, 13,
+	e.go = hint_line(R, "ui.ending.continue", {"key": ui.input.code_label("Enter" if ui.touch != null else "Space") if ui.input else "Space"}, 13,
 		Color(1, 247 / 255.0, 232 / 255.0, 0.7), 0.14, false, 5.0)
 	e.go.modulate.a = 0.8
 	e.hint = "ui.ending.continue"
@@ -560,7 +560,7 @@ func _hint(e: Dictionary, key: String) -> void:
 	if e.hint == key:
 		return
 	e.hint = key
-	fill_hint(e.go, key, {"key": ui.input.code_label("Space") if ui.input else "Space"}, 13, Color(1, 247 / 255.0, 232 / 255.0, 0.7), 0.14, false, 5.0)
+	fill_hint(e.go, key, {"key": ui.input.code_label("Enter" if ui.touch != null and key == "ui.ending.continue" else "Space") if ui.input else "Space"}, 13, Color(1, 247 / 255.0, 232 / 255.0, 0.7), 0.14, false, 5.0)
 	_layout_end(e)
 
 

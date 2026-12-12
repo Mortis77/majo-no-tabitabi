@@ -1,0 +1,12 @@
+{
+  "android.fps": "高帧率（60 帧）",
+  "android.title": "安卓客户端 · 预览版",
+  "android.map.help": "轻触标记 · 双指缩放 · 拖动平移",
+  "android.map.center": "回到自己",
+  "android.map.clear": "清除标记",
+  "android.screen": "屏幕",
+  "android.back": "返回",
+  "android.vibration": "触感反馈",
+  "android.board": "先选右侧线索，再轻触左侧空位放入",
+  "android.hold": "长按跳过"
+}

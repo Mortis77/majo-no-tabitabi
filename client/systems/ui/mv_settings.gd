@@ -55,13 +55,16 @@ func all() -> Dictionary:
 	var out := {}
 	for k in DEFAULTS:
 		out[k] = get_value(k)
+	if preload("res://systems/save/handheld.gd").enabled():
+		for k in ["touchSize", "touchAlpha", "touchSens", "android60"]:
+			out[k] = get_value(k)
 	return out
 
 
 ## Apply the desktop rows that live in the engine (window mode, vsync). Audio, quality and look belong to their systems,
 ## which read `settings:changed`.
 func apply_window() -> void:
-	if DisplayServer.get_name() == "headless" or OS.has_feature("web"):
+	if DisplayServer.get_name() == "headless" or OS.has_feature("web") or preload("res://systems/save/handheld.gd").enabled():
 		return
 	var w := Engine.get_main_loop().root as Window
 	match str(get_value("display", "window")):

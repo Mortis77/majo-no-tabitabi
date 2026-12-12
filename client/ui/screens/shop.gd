@@ -417,6 +417,8 @@ func _build_foot(S: Dictionary) -> void:
 
 
 func _hint(S: Dictionary) -> void:
+	if ui.touch != null:
+		return
 	var inp = ui.input
 	CER.fill_hint(S.hint, "ui.shop.hint", {"up": "↑", "down": "↓", "ok": inp.code_label("Enter") if inp else "Enter",
 		"back": inp.code_label("Escape") if inp else "Esc"}, 12.5, T.INK2, 0.04, true, 3.0)

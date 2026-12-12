@@ -34,6 +34,7 @@ const SCREENS := {
 	"loading": "res://ui/screens/loading.gd",
 }
 
+var touch: Control
 var input: MvInput
 var settings: MvSettings
 var model: MvModel
@@ -133,6 +134,15 @@ func _fit_offscreen() -> void:
 
 func _on_resize() -> void:
 	_fit_offscreen()
+	if touch != null and OS.has_feature("android"):
+		var safe := DisplayServer.get_display_safe_area()
+		var full := DisplayServer.screen_get_size()
+		if safe.has_area() and full == get_window().size and not G.params.has("offscreen"):
+			var unit := minf(float(full.x) / T.REF.x, float(full.y) / T.REF.y)
+			root.offset_left = safe.position.x / unit
+			root.offset_right = (safe.end.x - full.x) / unit
+			root.offset_top = safe.position.y / unit
+			root.offset_bottom = (safe.end.y - full.y) / unit
 	var s := _pixels()
 	var k := maxf(0.6, minf(s.x / T.REF.x, s.y / T.REF.y))
 	if absf(k - _scale) > 0.01:
@@ -162,6 +172,10 @@ func _build() -> void:
 		add_child(root)
 	for n in ["vig", "hud", "stage", "dlg", "wheel", "host", "fade"]:
 		layers[n] = U.layer(root, n)
+	if preload("res://systems/save/handheld.gd").enabled():
+		touch = preload("res://ui/screens/touch.gd").new()
+		layers.stage.add_child(touch)
+		touch.setup(self)
 	_add("stage", layers.stage)
 	_add("hud", layers.hud)
 	_add("foes", layers.hud)
@@ -200,7 +214,20 @@ func scr(name: String):
 # ------------------------------------------------------------------------------------------------------------------
 # frame
 
+func _notification(what: int) -> void:
+	if not is_instance_valid(touch) or not is_inside_tree():
+		return
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		touch.back()
+	elif OS.has_feature("android") and (what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT):
+		touch.suspend()
+
+
 func _input(e: InputEvent) -> void:
+	if touch != null and (e is InputEventScreenTouch or e is InputEventScreenDrag):
+		touch.feed(e)
+		get_viewport().set_input_as_handled()
+		return
 	input.feed(e)
 
 
@@ -227,6 +254,8 @@ func _process(sdt: float) -> void:
 		if s and s.has_method("update"):
 			s.update(dt)
 	input.end_frame()
+	if touch != null:
+		touch.update(dt)
 
 
 func _hotkeys() -> void:
@@ -289,7 +318,7 @@ func leave_menu_mode() -> void:
 	if G.mode == "menu":
 		G.mode = _prev_mode if _prev_mode != "" and _prev_mode != "menu" else "play"
 	# Web pointer lock requires a fresh canvas gesture. Input captures the next click.
-	if G.mode == "play" and not OS.has_feature("web") and DisplayServer.get_name() != "headless" and G.has_sys("player"):
+	if G.mode == "play" and touch == null and not OS.has_feature("web") and DisplayServer.get_name() != "headless" and G.has_sys("player"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 

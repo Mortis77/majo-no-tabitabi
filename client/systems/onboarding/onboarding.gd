@@ -28,6 +28,13 @@ func setup() -> void:
 	G.on("player:respawn", func(_e): s.respawned = true)
 
 
+## Count drags before the camera consumes them, in the same units as the
+## existing 180-pixel touch_look lesson. UI gestures never enter this path.
+func touch_look(delta: Vector2) -> void:
+	if G.mode == "play" and s.look_acc <= 180.0:
+		s.look_acc += absf(delta.x) + absf(delta.y)
+
+
 # ---- helpers ------------------------------------------------------------------------------------------------------------
 
 static func P():

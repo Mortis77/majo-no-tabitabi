@@ -198,6 +198,9 @@ func _build() -> void:
 		tb.picked.connect(func(): select(id))
 		tab_nodes[id] = tb
 	ke = _cap_btn("E", 1)
+	if ui.touch != null:
+		kq.hide()
+		ke.hide()
 
 	sub_lb = U.label(sheet, "", "display", 12.0, T.a(T.BRASS2, 0.8), 600, 0.36, false, 1.0)
 	sub_lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -351,6 +354,9 @@ func close(_gesture := true) -> void:
 	is_open = false
 	ui.pop_modal(modal)
 	_want = 0.0
+	# An app pause followed by Back may close us before the first fade frame.
+	if _k <= 0.0:
+		hide()
 	K.sfx("ui_close", 0.6)
 	ui.leave_menu_mode()
 	PAGES.map.MapBake.trim()          # the painted map's finer tiles go; level 0 stays
@@ -417,6 +423,8 @@ func _paint_hints() -> void:
 	for c in foot_hint.get_children():
 		foot_hint.remove_child(c)
 		c.queue_free()
+	if ui.touch != null:
+		return
 	_hint("ui.menu.hintTabs", {"prev": "Q", "next": "E"})
 	var p: Control = panes[cur]
 	if p.has_method("hints"):
@@ -500,7 +508,7 @@ func _modal_update(rdt: float) -> void:
 	if cur == "map":
 		panes.map.update(rdt)
 	# the Esc that opened us must not close us again
-	if ui.real_time - opened_at < 0.18:
+	if ui.real_time - opened_at < 0.18 and not (ui.touch != null and inp.cancel()):
 		inp.eat()
 		return
 	var p = ui.scr("panels")

@@ -62,7 +62,7 @@ func _sections() -> Array:
 		{"head": "ui.settings.sound", "rows": [_slider("master", "ui.settings.master", 0, 1, 0.05, pct),
 			_slider("music", "ui.settings.music", 0, 1, 0.05, pct), _slider("sfx", "ui.settings.sfx", 0, 1, 0.05, pct)]},
 		{"head": "ui.settings.view", "rows": [_slider("sens", "ui.settings.sens", 0.2, 3, 0.1, func(v): return "%.1f" % float(v)),
-			tog.call("invertY", "ui.settings.invertY"), tog.call("vibration", "client.settings.vibration")]},
+			tog.call("invertY", "ui.settings.invertY"), tog.call("vibration", "android.vibration" if ui.touch != null else "client.settings.vibration")]},
 		{"head": "ui.settings.picture", "rows": [
 			{"k": "quality", "label": "ui.settings.quality", "type": "choice", "note": true,
 				"opts": _opts(_tiers(), "ui.settings.q.")},
@@ -71,6 +71,15 @@ func _sections() -> Array:
 			tog.call("vsync", "client.settings.vsync"),
 			tog.call("shake", "ui.settings.shake"), tog.call("cinematic", "ui.settings.cinematic"), tog.call("hints", "ui.settings.hints")]},
 	]
+	if ui.touch != null:
+		secs[1].rows = secs[1].rows.filter(func(row): return row.k != "sens")
+		secs[2].rows = secs[2].rows.filter(func(row): return row.k not in ["display", "vsync"])
+		secs[2].rows.append(tog.call("android60", "android.fps"))
+		secs.append({"head": "ui.touch.set.head", "rows": [
+			_slider("touchSize", "ui.touch.set.size", 0.8, 1.15, 0.05, pct),
+			_slider("touchAlpha", "ui.touch.set.alpha", 0.35, 1, 0.05, pct),
+			_slider("touchSens", "ui.touch.set.sens", 0.3, 3, 0.1, func(v): return "%.1f" % float(v))]})
+		return secs
 	if OS.has_feature("web"):
 		secs[2].rows = secs[2].rows.filter(func(row): return row.k not in ["display", "vsync"])
 	elif preload("res://ui/desktop_update.gd").home() != "":

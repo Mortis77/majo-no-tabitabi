@@ -58,6 +58,8 @@ func setup() -> void:
 	load_settings()
 	if _web:
 		_web.configure(settings, quality_stored)
+	elif preload("res://systems/save/handheld.gd").enabled():
+		preload("res://systems/save/handheld.gd").configure(settings, quality_stored)
 	state = default_state()
 	G.on("save:collect", _collect_player)
 	flow = Flow.new(self)
@@ -80,7 +82,8 @@ func _process(dt: float) -> void:
 
 func _notification(what: int) -> void:
 	# the window is closing mid-journey: write it down (web: pagehide / lost context)
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and started and not disabled and (G.mode == "play" or G.mode == "menu"):
+	var leaving := what == NOTIFICATION_WM_CLOSE_REQUEST or (what == NOTIFICATION_APPLICATION_PAUSED and OS.has_feature("android"))
+	if leaving and started and not disabled and (G.mode == "play" or G.mode == "menu"):
 		write(true)
 
 
@@ -103,6 +106,9 @@ static func default_settings() -> Dictionary:
 		"hints": true, "lang": "zh-CN", "postAO": true, "postBloom": true, "postShafts": true, "look": "soft",
 		"cinematic": true, "keys": {}, "sprintMode": "hold", "touch": "auto", "touchSize": 1.0, "touchAlpha": 0.8,
 		"touchSens": 1.0, "keep1080": false}
+	if preload("res://systems/save/handheld.gd").enabled():
+		out["android60"] = false
+		out["quality"] = "low"
 	for k in DESKTOP_SETTINGS:
 		if not out.has(k):
 			out[k] = DESKTOP_SETTINGS[k]

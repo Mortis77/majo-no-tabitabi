@@ -128,6 +128,12 @@ func has_text(key: String) -> bool:
 
 ## Label of one code ('KeyW' -> 'W', 'Mouse0' -> the locale's word for it; '' -> unbound).
 func code_label(c: String) -> String:
+	if c in ["Enter", "Space", "Escape"]:
+		var inp = _input_sys()
+		if inp and inp.get("touch") == true:
+			if c == "Space":
+				return _t("android.screen")
+			return _t("android.back" if c == "Escape" else "ui.touch.key.confirm")
 	if c == "":
 		return _t("ui.settings.keyUnbound")
 	if has_text("core.key." + c):

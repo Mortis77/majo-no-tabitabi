@@ -1,0 +1,533 @@
+extends Control
+## Native, multi-pointer input. Every finger has exactly one owner until up/cancel.
+## Gameplay sends named actions to the existing fixed-tick input source. A modal
+## instead gets one local pointer, so pressing a menu never fires a spell.
+
+const Art = preload("res://ui/theme/mv_art.gd")
+const Fonts = preload("res://ui/theme/mv_fonts.gd")
+const INK := Color("#122139")
+const GOLD := Color("#f6d599")
+const IVORY := Color("#fff6dd")
+const STICK := 76.0
+const HOLD_WHEEL := 0.26
+const HOLD_SKIP := 0.75
+# Distance from right/bottom edges, radius, glyph. Modes sharing a site
+# (jump / climb, dodge / sink, craft / battle) never overlap.
+const KEYS := {
+	"attack": [114, 109, 61, "star"],
+	"cast": [253, 90, 52, "charm"],
+	"jump": [218, 213, 46, "up"],
+	"dodge": [88, 251, 42, "dodge"],
+	"descend": [88, 251, 42, "down"],
+	"swap": [340, 199, 38, "spells"],
+	"guard": [375, 80, 40, "guard"],
+	"broom": [87, 365, 40, "broom"],
+	"sprint": [208, 326, 37, "run"],
+	"lock": [453, 182, 33, "eye"],
+	"heal": [484, 74, 34, "dango"],
+	"interact": [346, 312, 43, "check"],
+	"summon": [587, 74, 35, "shikigami"],
+	"ultimate": [559, 180, 38, "kinkan"],
+	"thread": [587, 74, 35, "stardust"],
+	"rewind": [559, 180, 38, "moon"],
+	"craftTurn": [559, 180, 34, "arrow"],
+	"craftTilt": [659, 180, 34, "pin"],
+	"craftNear": [659, 281, 34, "down"],
+	"craftFar": [559, 281, 34, "up"],
+	"menu": [61, -59, 32, "pause"],
+	"map": [61, -148, 32, "map"],
+	"skip": [163, -62, 42, "resume"],
+}
+const LOOK_ACTIONS := ["look", "attack", "cast"]
+const CRAFT := ["craftTurn", "craftTilt", "craftNear", "craftFar"]
+
+var ui
+var inp
+var fingers := {}
+var buttons := {}           # visible id -> centre
+var owners := {}            # id -> pointer index
+var captions := {}
+var _stick_origin := Vector2.ZERO
+var _stick_value := Vector2.ZERO
+var _scale := 1.0
+var _opacity := 0.8
+var _sens := 1.0
+var _jump_until := 0.0
+var _sprint := false
+var _clock := 0.0
+var _riding := false
+var _cool := 0.0
+var _charge := 0.0
+var _gauge := 0.0
+var _bread := 0
+var _element := ""
+var _tint := IVORY
+var _verb := ""
+var _mask := -1
+var _skip := 0.0
+var _mouse := -1
+var _pinch := -1
+var _mouse_at := Vector2.ZERO
+var _other_at := Vector2.ZERO
+var _pinching := false
+var _modal := false
+var _layout_dirty := true
+
+
+func setup(owner_ui) -> void:
+	ui = owner_ui
+	inp = G.sys("input")
+	name = "ThumbControls"
+	mouse_filter = MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for id in KEYS:
+		captions[id] = G.t("ui.touch.btn." + id)
+	_settings()
+	G.on("settings:changed", _settings)
+	G.mode_changed.connect(_reset_mode)
+	resized.connect(_resize)
+
+
+func _settings(_all = null) -> void:
+	_scale = clampf(float(ui.settings.get_value("touchSize", 1.0)), 0.8, 1.15)
+	_opacity = clampf(float(ui.settings.get_value("touchAlpha", 0.8)), 0.35, 1.0)
+	_sens = clampf(float(ui.settings.get_value("touchSens", 1.0)), 0.3, 3.0)
+	_sens *= 1.52 / maxf(0.2, float(ui.settings.get_value("sens", 1.0)))
+	_resize()
+
+
+func _resize() -> void:
+	_layout_dirty = true
+	if not fingers.is_empty():
+		release_all()
+
+
+func _reset_mode(_mode: String) -> void:
+	release_all()
+	_mask = -1
+
+
+func _exit_tree() -> void:
+	G.off("settings:changed", _settings)
+	if is_instance_valid(inp):
+		release_all()
+
+
+func release_all() -> void:
+	if owners.has("cast") and G.has_sys("spells") and is_instance_valid(G.sys("spells")):
+		G.sys("spells").cancel_charge()
+	for id in owners:
+		inp.cancel_touch(id)
+	for id in ["jump", "sprint"]:
+		inp.cancel_touch(id)
+	inp.sim_move(0.0, 0.0)
+	inp.take_look()
+	_jump_until = 0.0
+	_sprint = false
+	_skip = 0.0
+	_stick_value = Vector2.ZERO
+	fingers.clear()
+	owners.clear()
+	if ui and ui.screens.has("wheel") and is_instance_valid(ui.screens.wheel) and ui.screens.wheel.open:
+		ui.screens.wheel.close_wheel(false)
+	queue_redraw()
+
+
+func back() -> void:
+	if ui.wheel_open:
+		release_all()
+	elif not ui.modals.is_empty():
+		ui.input.press("Escape")
+	elif G.mode in ["play", "talk"]:
+		ui.open_menu()
+
+
+func suspend() -> void:
+	release_all()
+	if _mouse >= 0:
+		_pointer(_mouse_at, false, true)
+	_mouse = -1
+	_pinch = -1
+	_pinching = false
+	if G.mode == "play" and ui.modals.is_empty():
+		ui.open_menu()
+
+
+func _allow(id: String, known: int, held: bool, fight: bool) -> bool:
+	var p = G.sys("player")
+	var craft = G.sys("craft")
+	match id:
+		"attack", "jump", "sprint", "menu", "map": return true
+		"dodge": return not _riding
+		"descend": return _riding
+		"heal": return not _riding and _bread > 0
+		"cast": return known > 0 or held
+		"swap": return known > 1
+		"interact": return _verb != ""
+		"broom": return _riding or (p and p.ability("broom"))
+		"guard": return ui.model.ability("guard") or held
+		"lock": return fight
+		"summon": return ui.model.ability("shikigami") and not held
+		"ultimate": return ui.model.ability("kinkan") and not held
+		"thread": return not _riding and craft and craft.knows("thread") and (held or not ui.model.ability("shikigami"))
+		"rewind": return not _riding and not held and craft and craft.knows("rewind") and not ui.model.ability("kinkan")
+	return held and id in CRAFT
+
+
+func _skippable() -> bool:
+	var s = G.sys("story")
+	return s != null and ((s.finale != null and s.finale.active) or (s.dialogue != null and s.dialogue.cur != null and s.dialogue.cur.opts.get("skippable", false)))
+
+
+func update(dt: float) -> void:
+	_clock += dt
+	var modal: bool = not ui.modals.is_empty()
+	if modal and not _modal:
+		release_all()
+	_modal = modal
+	if _jump_until > 0.0 and _clock >= _jump_until:
+		_jump_until = 0.0
+		inp.sim_up("jump")
+	if owners.has("swap") and not ui.wheel_open:
+		var r: Dictionary = fingers[owners.swap]
+		if _clock - r.time >= HOLD_WHEEL:
+			_wheel(r.pos - r.start)
+	if owners.has("skip"):
+		_skip = minf(1.0, (_clock - float(fingers[owners.skip].time)) / HOLD_SKIP)
+		queue_redraw()
+		if _skip >= 1.0 and _skippable():
+			var s = G.sys("story")
+			if s.finale != null and s.finale.active:
+				ui.input.press("Enter")
+			else:
+				s.dialogue.skip()
+			release_all()
+	visible = not modal and not ui.wheel_open and G.mode in ["play", "talk", "cutscene"]
+	if not visible:
+		return
+	var play: bool = G.mode == "play"
+	var known := 0
+	var held := false
+	var fight := false
+	if play:
+		var hud = ui.screens.hud
+		var p = G.sys("player")
+		_riding = p != null and p.on_broom
+		var craft = G.sys("craft")
+		held = craft != null and is_instance_valid(craft.holding)
+		fight = ui.model.in_combat()
+		var selected: String = ui.model.selected_id()
+		var cd := 0.0
+		for slot in hud.dial.slots:
+			if slot.level > 0:
+				known += 1
+				if slot.id == selected:
+					cd = ui.model.cooldown_left(slot)
+					_tint = slot.color
+		var charge: float = ui.model.charge()
+		var gauge: float = ui.model.gauge()
+		var bread: int = ui.model.inv("dango")
+		var verb: String = hud.pr_tx.text if hud.pr_on else ""
+		if selected != _element or cd != _cool or charge != _charge or gauge != _gauge or bread != _bread or verb != _verb:
+			_element = selected
+			_cool = cd
+			_charge = charge
+			_gauge = gauge
+			_bread = bread
+			_verb = verb
+			queue_redraw()
+	var mask := 0
+	var bit := 1
+	var skip := not play and _skippable()
+	for id in KEYS:
+		if (_allow(id, known, held, fight) if play else ((id == "menu" and G.mode == "talk") or (id == "skip" and skip))):
+			mask |= bit
+		bit <<= 1
+	if mask == _mask and not _layout_dirty:
+		return
+	_layout_dirty = false
+	_mask = mask
+	buttons.clear()
+	bit = 1
+	for id in KEYS:
+		if mask & bit:
+			var site: Array = KEYS[id]
+			var k := _scale if site[1] > 0 else 1.0
+			buttons[id] = Vector2(size.x - site[0] * k, size.y - site[1] * k if site[1] > 0 else -site[1])
+		elif owners.has(id):
+			_finish(owners[id], true)
+		bit <<= 1
+	queue_redraw()
+
+
+func _radius(id: String) -> float:
+	var site: Array = KEYS[id]
+	return float(site[2]) * (_scale if site[1] > 0 else 1.0)
+
+
+func _hit(at: Vector2) -> String:
+	for id in buttons:
+		if at.distance_to(buttons[id]) <= _radius(id) + 9.0:
+			return id
+	return ""
+
+
+func feed(e: InputEvent) -> void:
+	var index: int = e.index
+	var at: Vector2 = get_global_transform_with_canvas().affine_inverse() * e.position
+	var drag := e is InputEventScreenDrag
+	if index == _mouse or index == _pinch:
+		_menu_event(e)
+		return
+	if not drag and e.pressed:
+		if not ui.modals.is_empty() or G.mode in ["boot", "title", "menu", "ending"]:
+			_menu_event(e)
+			return
+		var id := "wheel" if ui.wheel_open else _hit(at)
+		if id == "wheel" and at.distance_to(size * 0.5) > 254.0:
+			ui.screens.wheel.close_wheel(false)
+			return
+		if id == "" and G.mode != "play":
+			var dlg = ui.screens.dialogue
+			if dlg.cur != null:
+				if dlg.cur.done and not dlg.cur.choices.is_empty():
+					_menu_event(e)
+				else:
+					ui.input.press("Enter")
+			return
+		if id == "":
+			id = "move" if at.x < size.x * 0.5 else "look"
+		if owners.has(id) or fingers.has(index):
+			return
+		fingers[index] = {"id": id, "start": at, "pos": at, "time": _clock}
+		owners[id] = index
+		_begin(id, at)
+	elif fingers.has(index):
+		var f: Dictionary = fingers[index]
+		var delta: Vector2 = at - f.pos
+		f.pos = at
+		if drag:
+			_drag(f, at - f.start, delta)
+		else:
+			_finish(index, e.canceled)
+	queue_redraw()
+
+
+func _begin(id: String, at: Vector2) -> void:
+	match id:
+		"menu", "map":
+			release_all()
+			ui.open_menu("map" if id == "map" else "")
+		"move":
+			_stick_origin = at
+			_stick_value = Vector2.ZERO
+		"sprint":
+			_sprint = not _sprint
+			if inp.sprint_mode == "toggle":
+				inp.sim_tap("sprint")
+			elif _sprint:
+				inp.sim_down("sprint")
+			else:
+				inp.sim_up("sprint")
+		"look", "swap", "skip": pass
+		"wheel": ui.screens.wheel.touch_point(at - size * 0.5)
+		_:
+			if id == "jump":
+				_jump_until = 0.0
+			inp.sim_down(id)
+
+
+func _drag(f: Dictionary, displacement: Vector2, delta: Vector2) -> void:
+	var id: String = f.id
+	if id == "wheel":
+		ui.screens.wheel.touch_point(f.pos - size * 0.5)
+	elif id == "swap" and (ui.wheel_open or displacement.length() >= 44.0):
+		_wheel(displacement)
+	elif id == "move":
+		var radius := STICK * _scale
+		_stick_value = (displacement / radius).limit_length(1.0)
+		var len := _stick_value.length()
+		var strength := maxf(0.0, (len - 0.09) / 0.91)
+		var v := _stick_value.normalized() * strength
+		inp.sim_move(v.x, -v.y)
+	elif id in LOOK_ACTIONS and not ui.wheel_open:
+		inp.sim_look(delta.x * _sens, delta.y * _sens)
+		var coach = G.sys("onboarding")
+		if coach:
+			coach.touch_look(delta)
+
+
+func _wheel(v: Vector2) -> void:
+	if not ui.wheel_open:
+		ui.screens.wheel.open_wheel(true)
+	ui.screens.wheel.touch_point(v)
+
+
+func _finish(index: int, cancelled: bool) -> void:
+	var f: Dictionary = fingers[index]
+	var id: String = f.id
+	owners.erase(id)
+	fingers.erase(index)
+	match id:
+		"move":
+			_stick_value = Vector2.ZERO
+			inp.sim_move(0.0, 0.0)
+		"look", "sprint": pass
+		"skip": _skip = 0.0
+		"wheel":
+			ui.screens.wheel.touch_point(f.pos - size * 0.5)
+			ui.screens.wheel.close_wheel(not cancelled)
+		"swap":
+			if ui.wheel_open:
+				if cancelled or f.pos.distance_to(f.start) >= 34.0:
+					ui.screens.wheel.close_wheel(not cancelled)
+			elif not cancelled:
+				G.sys("spells").cycle(1)
+		_:
+			if cancelled:
+				inp.cancel_touch(id)
+				if id == "cast" and G.has_sys("spells"):
+					G.sys("spells").cancel_charge()
+			elif id == "jump" and not _riding and _clock - f.time < 0.18:
+				_jump_until = f.time + 0.18
+			else:
+				inp.sim_up(id)
+	queue_redraw()
+
+
+## Only the first contact is a UI pointer. Two contacts on the chart zoom
+## around their midpoint and cancel the pending tap-to-pin.
+func _menu_event(e: InputEvent) -> void:
+	var at: Vector2 = e.position
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			if _mouse == -1:
+				_mouse = e.index
+				_mouse_at = at
+				_motion(at, Vector2.ZERO, false)
+				_pointer(at, true)
+			elif _pinch < 0 and ui.screens.menu.is_open and ui.screens.menu.tab == "map":
+				_pinch = e.index
+				_other_at = at
+				_pinching = true
+				_pointer(_mouse_at, false, true)
+		elif e.index == _pinch:
+			_pinch = -1
+		elif e.index == _mouse:
+			_mouse = -1
+			if not _pinching:
+				_pointer(at, false, e.canceled)
+			_pinch = -1
+			_pinching = false
+		return
+	if _pinching:
+		if _pinch == -1:
+			return
+		var before := _mouse_at.distance_to(_other_at)
+		if e.index == _mouse:
+			_mouse_at = at
+		else:
+			_other_at = at
+		if before > 12.0:
+			var gesture := InputEventMagnifyGesture.new()
+			gesture.position = (_mouse_at + _other_at) * 0.5
+			gesture.factor = clampf(_mouse_at.distance_to(_other_at) / before, 0.65, 1.5)
+			get_viewport().push_input(gesture, true)
+	elif e.index == _mouse:
+		_motion(at, at - _mouse_at, true)
+		_mouse_at = at
+
+
+func _pointer(at: Vector2, down: bool, cancelled := false) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.position = at
+	ev.global_position = at
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = down
+	ev.canceled = cancelled
+	ev.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	get_viewport().push_input(ev, true)
+
+
+func _motion(at: Vector2, delta: Vector2, held: bool) -> void:
+	var ev := InputEventMouseMotion.new()
+	ev.position = at
+	ev.global_position = at
+	ev.relative = delta
+	ev.button_mask = MOUSE_BUTTON_MASK_LEFT if held else 0
+	get_viewport().push_input(ev, true)
+
+
+func _draw() -> void:
+	if G.mode == "play":
+		var origin := _stick_origin if owners.has("move") else Vector2(156, size.y - 148)
+		var rr := STICK * _scale
+		var fade := 0.94 if owners.has("move") else 0.48
+		draw_circle(origin, rr, Color(INK, 0.47 * fade * _opacity), true, -1.0, true)
+		draw_arc(origin, rr, 0, TAU, 72, Color(IVORY, fade * _opacity), 2.0, true)
+		for i in 4:
+			var axis := Vector2.RIGHT.rotated(i * PI * 0.5)
+			draw_line(origin + axis * rr * 0.84, origin + axis * rr, Color(GOLD, fade), 2.5, true)
+		var thumb := origin + _stick_value * rr
+		draw_circle(thumb, rr * 0.42, Color(IVORY, 0.67 * fade * _opacity), true, -1.0, true)
+		draw_arc(thumb, rr * 0.42, 0, TAU, 32, Color(GOLD, fade), 1.8, true)
+	for id in buttons:
+		_disc(id, buttons[id])
+
+
+func _disc(id: String, center: Vector2) -> void:
+	var r := _radius(id)
+	var active := owners.has(id) or (id == "sprint" and _sprint)
+	var accent := _tint if id == "cast" else (GOLD if id in ["interact", "attack", "ultimate"] else IVORY)
+	var alpha := 1.0 if active else _opacity
+	var ring := Color(accent, alpha)
+	var big := id in ["cast", "attack"]
+	var fill := INK.lerp(accent, 0.48 if active else (0.22 if big else 0.035))
+	draw_circle(center + Vector2(0, 3), r + 1.5, Color(INK, 0.28 * alpha), true, -1.0, true)
+	draw_circle(center, r, Color(fill, 0.83 * alpha), true, -1.0, true)
+	draw_arc(center, r, 0, TAU, 60, ring, 2.2 if big else 1.5, true)
+	if big or active:
+		draw_arc(center, r - 5.0, 0, TAU, 60, Color(accent, 0.5 * alpha), 1.0, true)
+	if id == "cast" and _cool > 0.0:
+		draw_arc(center, r * 0.5, -PI * 0.5, TAU * _cool - PI * 0.5, 44, Color(INK, 0.8), r - 4.0, true)
+	var arc := _charge if id == "cast" else (_gauge if id == "ultimate" else (_skip if id == "skip" else 0.0))
+	if arc > 0.0:
+		draw_arc(center, r + 3.0, -PI * 0.5, arc * TAU - PI * 0.5, 44, Color("#9affed"), 4.5, true)
+	var glyph: String = KEYS[id][3]
+	if id == "cast" and _element != "":
+		glyph = _element
+	var caption := id
+	if _riding:
+		match id:
+			"jump": caption = "climb"
+			"broom": caption = "dismount"
+			"sprint": caption = "boost"
+	var label: String = captions[id] if id == caption else G.t("ui.touch.btn." + caption)
+	if id == "interact" and _verb.length() <= 6:
+		label = _verb
+	elif id == "heal":
+		label += " " + str(_bread)
+	elif id == "skip":
+		label = G.t("android.hold")
+	var tagged := id not in ["menu", "map"]
+	var c := center - Vector2(0.0, 6.0 if tagged else 0.0)
+	var w := r * (0.98 if not tagged else 0.89)
+	var col := Color(IVORY, alpha)
+	if glyph == "pause":
+		for i in [-1, 1]:
+			draw_line(c + Vector2(i * 5, -10), c + Vector2(i * 5, 10), col, 4.5, true)
+	elif glyph in ["up", "down", "run"]:
+		var dir := -1.0 if glyph == "down" else 1.0
+		var p := c if glyph != "run" else c + Vector2(0, 5)
+		for i in (2 if glyph == "run" else 1):
+			draw_line(p + Vector2(-w * 0.31, w * 0.11 * dir), p + Vector2(0, -w * 0.2 * dir), col, 3.6, true)
+			draw_line(p + Vector2(w * 0.31, w * 0.11 * dir), p + Vector2(0, -w * 0.2 * dir), col, 3.6, true)
+			p.y -= 9.0
+	else:
+		draw_texture_rect(Art.icon(glyph, w, Color.WHITE), Rect2(c - Vector2.ONE * w * 0.5, Vector2.ONE * w), false, ring)
+	if tagged:
+		var f := Fonts.display(600)
+		var fs := roundi(clampf(r * 0.41, 15, 19))
+		var base := center + Vector2(-80, r * 0.74)
+		draw_string_outline(f, base, label, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, 4, Color(INK, alpha))
+		draw_string(f, base, label, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, col)

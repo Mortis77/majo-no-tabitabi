@@ -497,6 +497,7 @@ func fade(alpha: float, dur: float = 0.5, color = null) -> void:
 	_fade = {"from": fade_alpha, "to": clampf(alpha, 0.0, 1.0), "t": 0.0, "dur": maxf(0.0, dur)}
 	if _fade.dur == 0.0 or is_equal_approx(fade_alpha, _fade.to):
 		fade_alpha = _fade.to
+		_fade.dur = 0.0
 		_apply_fade()
 		return
 	await _faded
@@ -518,12 +519,15 @@ func saved() -> void:
 
 func update(rdt: float) -> void:
 	# fade tween (smoothstep), real time
-	if _fade.dur > 0.0 and fade_alpha != _fade.to:
+	# A smoothstep can already round to the target on the penultimate frame.
+	# Finish on elapsed time so an awaiting title or scene always resumes.
+	if _fade.dur > 0.0:
 		_fade.t += rdt
 		var k := clampf(_fade.t / _fade.dur, 0.0, 1.0)
 		fade_alpha = lerpf(_fade.from, _fade.to, k * k * (3.0 - 2.0 * k))
 		if k >= 1.0:
 			fade_alpha = _fade.to
+			_fade.dur = 0.0
 		_apply_fade()
 		if k >= 1.0:
 			_faded.emit()
