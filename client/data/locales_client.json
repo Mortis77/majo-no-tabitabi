@@ -131,6 +131,7 @@
   "chart.heard": "旅图添了一笔　{name}",
   "chart.visited": "走过的景点",
   "chart.legend": "岔路上的线索",
+  "ui.hud.returnWind": "归风缓降",
   "wind.law": "从前，山里的邮差遇上了雾。他骑着扫帚盘旋了一夜，直到女儿踩着泥来牵他的手。从此，五座山各守着一口归风铃。风只肯借给认得回程的人。",
   "wind.title": "归风铃 · {place}",
   "wind.prompt.foot": "取下寄给山顶的信",

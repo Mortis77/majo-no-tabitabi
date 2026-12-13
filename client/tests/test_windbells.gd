@@ -121,6 +121,9 @@ func _flight() -> void:
 	t.ok(not P.mount_broom() and not B._enabled(0, 0), "cannot remount or take a letter in midair")
 	await t.frames(3)
 	t.ok(B._wind.visible and not P._wings.visible and not P.ability("wings"), "the ward lifts her without opening personal wings")
+	var ui = g.sys("ui")
+	var vitals: Dictionary = ui.model.vitals()
+	t.ok(vitals.wind_landing and vitals.broom_locked, "HUD distinguishes the return wind from a player glide")
 	var snapshot := {}
 	sv._collect_player(snapshot)
 	t.ok(absf(snapshot.player.y - p.y) < 1.0, "saving during the descent puts her safely on the ground")
@@ -181,6 +184,7 @@ func _walk(i: int) -> void:
 	t.ok(B._enabled(i, 2), r.id + " ready to ring")
 	await _interact("wind_" + r.id + "_bell")
 	t.ok(B.stage(i) == 3 and not B._enabled(i, 2), "the bell grants passage once")
+	t.ok(not g.sys("ui").model.vitals().broom_locked, "mount hint returns in the open region")
 	t.ok(P.mount_broom(), r.id + " can fly immediately")
 	P.dismount_broom()
 
