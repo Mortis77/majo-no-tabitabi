@@ -1,17 +1,22 @@
 * {box-sizing:border-box}
 :root {color-scheme:dark;--gold:#f4dba1;--ink:#192b49;--serif:"Songti SC",STSong,"Noto Serif CJK SC","Source Han Serif SC",SimSun,serif}
 body {margin:0;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;min-height:100vh;min-height:100svh;padding:clamp(18px,5vh,54px) 5%;background:#173754;color:#fffcf1;font:16px/1.6 system-ui,sans-serif}
-.sky {position:fixed;inset:0;z-index:-1;background:
-  linear-gradient(0deg,#091a36c2,transparent 28%),
-  linear-gradient(90deg,#0c2141ed,#153554b5 32%,transparent 64%),
-  url(./sea.webp) 65% 46% /cover}
+.sky {position:fixed;inset:0;z-index:-2;background:center /cover no-repeat url(./sea.webp);background-position:72% 50%}
+.sky video {width:100%;height:100%;object-fit:cover;object-position:72% 50%}
+body::before {content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  linear-gradient(0deg,#091a36c2,transparent 19%),
+  linear-gradient(90deg,#0c2141ed,#153554b5 32%,transparent 64%)}
+.motion {position:static;flex:none;margin-left:auto;padding:0;width:42px;height:42px;color:var(--gold);background:#10274380;border:1px solid #f4dba1a8;border-radius:50%}
+.motion:hover {background:#132d50cc}
+.motion svg {width:20px;height:20px;vertical-align:middle}
+.motion:not(.running) .pause,.motion.running .start {display:none}
 a {color:inherit;text-decoration:none}
 a:focus-visible,button:focus-visible {outline:3px solid #ffdc83;outline-offset:5px}
 .icons {width:0;height:0;position:absolute}
 svg {width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 header,footer,.subtitle,.choice,.actions,.file,.links,.file>span {display:flex;align-items:center}
 header {gap:14px;font:14px Georgia,serif;letter-spacing:.29em;color:var(--gold);text-shadow:0 1px 4px #09193099}
-header svg {width:48px;height:48px;stroke-width:1.4}
+header>svg {width:48px;height:48px;stroke-width:1.4}
 main {width:fit-content;margin:3.5vh 0 4vh 5vw;text-shadow:0 3px 20px #07132a7a}
 h1,h2,.subtitle {margin:0;font-family:var(--serif);font-weight:600}
 h1 {font-size:clamp(68px,7.65vw,142px);line-height:1.32;letter-spacing:.095em}
@@ -42,8 +47,17 @@ button {position:absolute;right:16px;top:16px;background:none;color:inherit;bord
 small,dialog p {font-size:13px;color:#d5e3f9;font-weight:400}
 .links {font-size:14px;color:var(--gold);margin-top:20px}
 .links a:hover {text-decoration:underline}
+@media (min-aspect-ratio:21/10) {
+ .sky {left:auto;width:210vh;mask-image:linear-gradient(90deg,transparent,#000 38%)}
+}
 @media (max-aspect-ratio:1/1) {
- .sky {background:linear-gradient(0deg,#0f2544 25%,#102945d6 33%,transparent 65%,#0f254460),url(./sea.webp) 73% 0 /auto 75% no-repeat}
+ body {background:#0f2544}
+ .sky {height:60svh;top:3svh;background-position:82% 50%;mask-image:linear-gradient(0deg,transparent,#000 14%,#000 85%,transparent)}
+ .sky video {object-position:82% 50%}
+ body::before {background:linear-gradient(180deg,#0f2544a8,transparent 15%,transparent 49%,#0f2544 64%)}
+ header {font-size:clamp(10px,2.7vw,14px);gap:10px;letter-spacing:.23em}
+ header>svg {width:36px;height:36px}
+ .motion {width:36px;height:36px}
  main {margin:auto auto 5svh;text-align:center}
  h1 {font-size:clamp(48px,13vw,94px);padding-left:.09em}
  .subtitle {font-size:clamp(17px,4.5vw,27px);margin-right:0}
@@ -53,11 +67,27 @@ small,dialog p {font-size:13px;color:#d5e3f9;font-weight:400}
  .hint {font-size:12px}
  footer {letter-spacing:.02em;font-size:11px}
 }
+@media (max-aspect-ratio:1/1) and (max-height:740px) {
+ body {padding-block:3svh}
+ .sky {height:55svh}
+ main {margin-bottom:3svh}
+ .intro {margin:1.75svh 0}
+ .hint {margin-top:10px}
+}
+@media (min-aspect-ratio:3/5) and (max-aspect-ratio:1/1) {
+ .sky {height:56svh;top:2svh}
+ main {margin-bottom:3svh}
+ h1 {font-size:clamp(42px,8svh,94px)}
+ .subtitle {font-size:clamp(16px,2.7svh,27px);margin-top:5px}
+ .intro {margin:1.75svh 0;font-size:clamp(14px,2svh,18px)}
+ .choice {font-size:clamp(14px,2svh,18px)}
+ .hint {margin-top:10px}
+}
 @media (max-height:530px) and (orientation:landscape) {
  body {padding:12px 5%}
  main {margin:8px 0}
  header,footer,.hint {font-size:11px}
- header svg {width:30px;height:30px}
+ header>svg {width:30px;height:30px}
  h1 {font-size:9vw;line-height:1.15}
  .subtitle {margin-top:0;font-size:17px}
  .intro {display:none}

@@ -67,6 +67,13 @@ test('verify the client artifact before replacing the public site', t => {
   assert.equal(fs.readFileSync(path.join(play,'index.html'),'utf8'), styled);
   const home = fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(home, /href="\.\/play\/"/);
+  assert.match(home, /<video [^>]*muted loop playsinline[^>]*poster="\.\/sea\.webp"[^>]*data-src="\.\/sea-flight\.mp4"/);
+  const film = fs.readFileSync(path.join(root, 'sea-flight.mp4'));
+  assert.equal(film.toString('ascii', 4, 8), 'ftyp');
+  assert.ok(film.indexOf('moov') > 0 && film.indexOf('moov') < film.indexOf('mdat'), 'fast-start movie');
+  write('site/sea-flight.mp4', 'stale');
+  assert.throws(() => verifySite(root), /Wrong landing asset/);
+  stageRelease(root);
   for (const platform of ['windows','macos'])
     assert.ok(home.includes('/majo-' + platform + '.zip'));
   assert.doesNotMatch(home, /\.bin|\.wasm|engine-|{{/);

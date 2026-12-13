@@ -454,8 +454,10 @@ func _hint_row(action: String, text_key: String) -> void:
 func _build_hint_rows(v: Dictionary, known: int) -> void:
 	var on: bool = ui.settings.get_value("hints", true) != false if ui.settings else true
 	var g: bool = ui.model.ability("guard")
-	var b: bool = ui.model.ability("broom")
+	var b: bool = ui.model.ability("broom") and not v.broom_locked
 	var k := -1 if not on else (-2 if v.on_broom else (-3 if v.gliding else known * 4 + (2 if g else 0) + (1 if b else 0)))
+	if on and v.wind_landing:
+		k = -4
 	if k == hint_key:
 		return
 	hint_key = k
@@ -463,7 +465,7 @@ func _build_hint_rows(v: Dictionary, known: int) -> void:
 	for c in hint_rows.get_children():
 		hint_rows.remove_child(c)
 		c.queue_free()
-	if on:
+	if on and not v.wind_landing:
 		if v.on_broom:
 			_hint_row("jump", "ascend")
 			_hint_row("descend", "descend")
@@ -487,12 +489,14 @@ func _build_hint_rows(v: Dictionary, known: int) -> void:
 
 func _update_ride(v: Dictionary) -> void:
 	var rk := "broom" if v.on_broom else ("glide" if v.gliding else "")
+	if v.wind_landing:
+		rk = "returnWind"
 	if rk == ride_key:
 		return
 	ride_key = rk
 	ride.visible = rk != ""
 	if rk != "":
-		ride_ic.set_icon("broom" if rk == "broom" else "wings", T.BRASS2)
+		ride_ic.set_icon("wind" if v.wind_landing else ("broom" if rk == "broom" else "wings"), T.BRASS2)
 		ride_lb.text = U.t("ui.hud." + rk)
 		var tw := HK.place(ride_lb, 9 + 15 + 7, 0, 26)
 		ride.size = Vector2(31 + tw + 12, 26)

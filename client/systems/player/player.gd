@@ -51,6 +51,7 @@ const EDGE := 2800.0
 const EDGE_BAND := 100.0
 const OUT_OF_WORLD := 3000.0
 const WORLD_MASK := 1
+const RIDER_LAYER := 1 << 14  # visual layer 15, separate from the body’s physics layer
 const PLAYER_LAYER := 2
 ## The broom shaft's spring collider: along the holder's +Z like the shaft mesh (PlayerProps.broom); parked far below
 ## her (in the springs' space) while she walks, so it never touches her cloth.
@@ -123,6 +124,7 @@ var land_lock := 0.0
 var face_aim_t := 0.0
 var face_yaw = null
 var fall_max_vy := 0.0
+var wind_landing := false   # The return bell catches a flying traveller, even before wings unlock.
 var air_t := 0.0
 var step_acc := 0.0
 var safe := Vector3.ZERO
@@ -258,8 +260,17 @@ func _build_body() -> void:
 	_broom_holder.position = Broom.SEAT
 	_broom_holder.visible = false
 	_tilt.add_child(_broom_holder)
+	_tag_rider(_broom_holder)
 	_wings = PlayerProps.wings()
 	_tilt.add_child(_wings)
+
+
+## Keep one live skeleton and one set of cloth springs. The main view still sees
+## these meshes, and water can draw just the mounted pair without the whole world.
+static func _tag_rider(root: Node3D) -> void:
+	for mesh: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+		if mesh.layers == 1:
+			mesh.layers = RIDER_LAYER
 
 
 ## The actor (rig) that draws her; the wardrobe calls this when an outfit's model is in.
@@ -272,6 +283,7 @@ func set_actor(a: Node3D) -> void:
 			a.get_parent().remove_child(a)
 		_tilt.add_child(a)
 	if a is Actor:
+		_tag_rider(a)
 		a.fidgets = true
 		if a.pose:
 			a.pose.style = "girl"
@@ -635,6 +647,9 @@ func mount_broom() -> bool:
 	if not ability("broom"):
 		toast("player.noBroom")
 		return false
+	var bells = G.sys("windbells")
+	if bells and not bells.allow_mount(pos):
+		return false
 	var from_ground := grounded
 	set_state("broom")
 	broom.mount()
@@ -646,6 +661,19 @@ func mount_broom() -> bool:
 		act("sit_broom", {"fade": 0.18})
 	air_jumps = 1
 	return true
+
+
+func land_on_wind() -> void:
+	if not on_broom:
+		return
+	broom.dismount("wind")
+	set_state("glide")
+	wind_landing = true
+	fall_max_vy = 0.0
+	vel = vel.limit_length(6.0)
+	vel.y = -2.0
+	fx("feathers", pos + Vector3.UP, {"scale": 1.1, "color": Color("ffe9a8")})
+	sfx("chime")
 
 
 func dismount_broom(reason: String = "manual") -> bool:
@@ -762,6 +790,7 @@ func set_state(s: String) -> void:
 	if prev == "climb":
 		climb_pose.release()
 	state = s
+	wind_landing = false
 	grounded = s == "ground"
 	on_broom = s == "broom"
 	var gl := s == "glide"
@@ -901,6 +930,9 @@ func _tick(dt: float) -> void:
 	if I.jump_p:
 		buffer = BUFFER
 	jump_held_t = jump_held_t + dt if I.jump_h else 0.0
+	var bells = G.sys("windbells") if on_broom or I.broom else null
+	if bells and on_broom:
+		bells.catch_broom(self)
 	if I.broom:
 		toggle_broom()
 	match state:
@@ -928,6 +960,8 @@ func _tick(dt: float) -> void:
 					set_state("ground")
 					vel = Vector3.ZERO
 					act("broom_dismount", {"fade": 0.1, "restart": true, "next": "move"})
+			if bells and on_broom:
+				bells.catch_broom(self)
 			boosting = broom.boosting
 		"swim":
 			_step_swim(dt, I)
@@ -946,7 +980,7 @@ func _tick(dt: float) -> void:
 				_splash(0.4)
 		"glide":
 			_step_glide(dt, I)
-			if state == "glide":
+			if state == "glide" and not wind_landing:
 				stam.drain(Stamina.GLIDE, dt)
 				if not I.jump_h or not ability("wings") or winded:
 					set_state("air")
@@ -1356,17 +1390,22 @@ func _step_glide(dt: float, I: Dictionary) -> void:
 	else:
 		bank_t = 0.0
 	var fwd := (GLIDE_SPEED if I.wish > 0.0 else 5.5) * (1.35 if I.sprint else 1.0) * (1.25 if I.down else 1.0)
+	if wind_landing:
+		fwd = 6.0 if I.wish > 0.0 else 0.0
 	vel.x = Broom.damp(vel.x, sin(yaw) * fwd, 2.4, dt)
 	vel.z = Broom.damp(vel.z, cos(yaw) * fwd, 2.4, dt)
 	var lift := 0.0
 	var el = G.sys("elements")
-	if el and el.has_method("wind_at"):
+	if not wind_landing and el and el.has_method("wind_at"):
 		var w: Vector3 = el.wind_at(pos + Vector3(0, 1, 0))
 		lift = maxf(0.0, w.y)
 		vel.x += w.x * 0.6 * dt
 		vel.z += w.z * 0.6 * dt
 	wings_lift = Broom.damp(wings_lift, clampf(lift / 8.0, 0.0, 1.0), 3.0, dt)
 	var sink := -(GLIDE_SINK * (1.6 if I.sprint else 1.0) * (3.2 if I.down else 1.0))
+	if wind_landing:
+		var elevation := pos.y - maxf(height_at(pos.x, pos.z), sea_level())
+		sink = -clampf(3.0 + elevation * 0.45, 3.0, 18.0)
 	var vy_t := sink + lift * 1.1
 	vel.y = Broom.damp(vel.y, minf(vy_t, 14.0), 2.2 if lift > 0.5 else 3.5, dt)
 	# move (gravity off: the glide owns vertical speed)
@@ -1631,4 +1670,4 @@ func _process(dt: float) -> void:
 		if _seat_lift.w > 0.001:
 			_seat_lift.shaft = (actor as Actor).skeleton.global_transform.affine_inverse() * hx
 			_seat_drape.shaft = _seat_lift.shaft
-	PlayerProps.wings_update(_wings, dt, gliding, bank, wings_lift)
+	PlayerProps.wings_update(_wings, dt, gliding and not wind_landing, bank, wings_lift)

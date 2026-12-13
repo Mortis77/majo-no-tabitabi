@@ -9,7 +9,7 @@ import {feed} from './update-feed.mjs';
 const site = fileURLToPath(new URL('../site/', import.meta.url));
 const release = JSON.parse(fs.readFileSync(path.join(site, 'release.json'), 'utf8'));
 const repo = 'https://github.com/shoal-rat/majo-no-tabitabi/releases';
-const assets = ['entry.css', 'sea.webp'];
+const assets = ['entry.css', 'sea.webp', 'sea-flight.mp4'];
 registerLocale('zh-CN', 'site', strings);
 
 function size(bytes) {

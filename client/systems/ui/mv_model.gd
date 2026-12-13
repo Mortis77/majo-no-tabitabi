@@ -54,6 +54,8 @@ func state() -> Dictionary:
 
 
 func vitals() -> Dictionary:
+	V["wind_landing"] = false
+	V["broom_locked"] = false
 	if sample.has("vitals"):
 		for k in sample.vitals:
 			V[k] = sample.vitals[k]
@@ -70,6 +72,9 @@ func vitals() -> Dictionary:
 		var st = prop(p, ["state"], "")
 		V.on_broom = bool(prop(p, ["on_broom", "onBroom"], false)) or st == "broom"
 		V.gliding = bool(prop(p, ["gliding"], false)) or st == "glide"
+		V.wind_landing = V.gliding and bool(p.get("wind_landing"))
+		var bells = sys("windbells")
+		V.broom_locked = bells != null and bells.locked_at(p.pos) >= 0
 		V.dead = bool(prop(p, ["dead"], false))
 		var status = prop(p, ["status"], {})
 		for k in T.STATUS:

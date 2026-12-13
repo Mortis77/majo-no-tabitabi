@@ -65,6 +65,7 @@ var _punch_k := 0.0
 var _angle_hold := -1.0         # an angle() shot holding (s left), -1 = none
 var _idle_look := 0.0
 var _chase_yaw := 0.0
+var _water_frame := 0.0
 var _chase_roll := 0.0
 var _lock_w := 0.0
 var _lock_lv := Vector3.ZERO   # the lock-on look direction, eased
@@ -390,9 +391,18 @@ func _process(rdt: float) -> void:
 	shoulder = _damp(shoulder, 1.0 if aiming else 0.0, 8.0, rdt)
 	var drive: float = Broom.wake_drive(P.speed) if on_broom else 0.0
 	var skim: float = P.broom.skim if on_broom else 0.0
+	# Lower the free chase near water so the reflected hat clears the bottom
+	# of the frame. Never write pitch here: it also steers the broom's climb.
+	var frame_water := 0.0
+	if on_broom and _cine == null and tpos == null and not P.aiming:
+		var here: Vector3 = P.visual_pos
+		var above: float = here.y - P.water_surface_at(here.x, here.z)
+		if above < 4.5 and P.world_is_water(here.x, here.z):
+			frame_water = (1.0 - smoothstep(1.55, 4.5, above)) * (1.0 - smoothstep(0.13, 0.44, absf(pitch + 0.18)))
+	_water_frame = frame_water if _snap else _damp(_water_frame, frame_water, 5.0, rdt)
 	var want := 5.2
 	if on_broom:
-		want = 4.55 + 2.8 * drive - 0.55 * skim
+		want = 4.55 + 2.8 * drive - 0.55 * skim + 0.95 * _water_frame
 	elif gliding:
 		want = 6.6
 	elif swim or P.state == "air":
@@ -411,7 +421,7 @@ func _process(rdt: float) -> void:
 	var pp := pitch * (1.0 - 0.22 * skim)
 	var dir := Vector3(sin(_chase_yaw) * cos(pp), -sin(pp), cos(_chase_yaw) * cos(pp))
 	var sh := 0.28 + 0.42 * shoulder
-	var base := Vector3(_pivot.x + cos(_chase_yaw) * sh, _pivot.y + 0.12 * shoulder, _pivot.z - sin(_chase_yaw) * sh)
+	var base := Vector3(_pivot.x + cos(_chase_yaw) * sh, _pivot.y + 0.12 * shoulder - 1.05 * _water_frame, _pivot.z - sin(_chase_yaw) * sh)
 	# collision: the lens sphere swept against the world's colliders and the land (her capsule excluded): from her head
 	# out to the shoulder, then back to the wanted distance; in fast (never more than LENS_LAG behind), out slowly
 	if _ex.is_empty() or _ex[0] != P.body.get_rid():
@@ -437,12 +447,12 @@ func _process(rdt: float) -> void:
 	var gy: float = _floor_at(P, pos.x, pos.z, pos.y + 0.3)
 	var floor_y := gy
 	if swim or (on_broom and P.world_is_water(pos.x, pos.z)):
-		floor_y = maxf(gy, P.sea_level())
+		floor_y = maxf(gy, P.water_surface_at(pos.x, pos.z))
 	pos.y = maxf(pos.y, floor_y + 0.35 + 0.9 * _lock_w * clampf(lock_up / 3.0, 0.0, 1.0))
 	_look = base - dir * 6.0 + Vector3(0, 0.15, 0)
 	if on_broom and _cine == null and tpos == null:
 		var lead := 0.105 * drive
-		_look += Vector3(P.vel.x * lead, -0.45 * skim, P.vel.z * lead)
+		_look += Vector3(P.vel.x * lead, -0.45 * skim - 0.39 * _water_frame, P.vel.z * lead)
 	if tpos is Vector3:
 		# both in the frame: look along the bisector of her and the target (as seen from the lens), and when they are
 		# further apart than the frame holds, as far toward the target as keeps her whole figure in; the look never

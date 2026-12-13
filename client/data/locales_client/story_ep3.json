@@ -327,6 +327,21 @@
    "text": "我妈妈做的饭很好吃。出门以后才知道，这件事不是理所当然的。"
   },
   {
+   "who": "elaina",
+   "text": "只有一次例外。那天在东原的山顶，我吃到了一个还热着的面包。",
+   "if": "flag:wind_post_awake"
+  },
+  {
+   "who": "flowerGirl",
+   "text": "山顶上也有面包店吗？",
+   "if": "flag:wind_post_awake"
+  },
+  {
+   "who": "elaina",
+   "text": "没有。有人怕送信的旅人饿肚子，特意给她留了一个。",
+   "if": "flag:wind_post_awake"
+  },
+  {
    "who": "flowerGirl",
    "text": "那你想家吗？"
   },

@@ -20,7 +20,24 @@ where the water's sky comes from, and the rivers' flow layer. Web sources: `src/
 | `render/water.gdshader` | the surface; the reflection block reads the probe, the view's own sky and the mirror |
 | `tests/test_water.gd` | tiers, layers, pose and clip maths, the scan's occlusion, the probe, the flow map |
 
-## When the mirror runs
+## Broom flight
+
+The player and the broom use visual layer 15. The main view includes that layer as usual. While the
+reflected rider is in view over water, a cropped transparent camera renders the same meshes each frame.
+Its origin is the eye reflected across the local water height. Its lens tracks the mounted rig.
+The water projects a reflected view direction through that lens, avoiding both wave-height parallax
+and loss of precision far from the world origin. Ripple, foam and rain modulate the premultiplied image.
+When the tile is active the scenery pass omits the rider and refreshes on transitions to avoid a second
+silhouette. Changing outfits tags the new meshes when they join the player.
+
+The lens covers a 1.95 m radius. The tile is 512 px square on ultra, 384 with a smaller scenery mirror and
+224 with scenery disabled, including Web and Android. The image fades between heights of 5 and 16 m.
+On land, on foot, above that range or with the reflection outside the view the tile stops updating.
+On GL, the water shader drops the scenery sampler and unused land lighting maps to stay clear of the
+depth and screen texture units. The small camera sees only the rider and light, so an obstacle between
+the water and the rider is not present in the tile. The normal scene depth still hides covered water.
+
+## When the scenery mirror runs
 
 Only while the camera is above the plane and sees water that nothing hides. A scan of 16 × 8 rays below the horizon
 line (again every 7 frames, after 6 m or a 3° turn) finds where rays meet the plane over ground below sea level, each

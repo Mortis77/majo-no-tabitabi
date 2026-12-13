@@ -429,6 +429,9 @@ class Marker extends Control:
 		title = str(m.get("label", ""))
 		if kind == "quest":
 			priority = 0
+		elif kind == "windbell":
+			priority = 1
+			accent = Color(m.color)
 		elif site != "":
 			match m.scale:
 				"large":
@@ -444,7 +447,7 @@ class Marker extends Control:
 		elif small:
 			priority = 4
 			threshold = 1.75
-		if title != "" and (kind == "quest" or site!=""):
+		if title != "" and (kind in ["quest", "windbell"] or site!=""):
 			tx = MvBox.new("", {"radius": Vector4.ONE * 10, "fill_kind": 1, "fill0": Color(18 / 255.0, 26 / 255.0, 47 / 255.0, 0.82),
 				"fill1": Color(18 / 255.0, 26 / 255.0, 47 / 255.0, 0.82), "ring_a": Vector2(0, 1), "ring_a_c": Color(accent, 0.55)})
 			add_child(tx)
@@ -503,7 +506,15 @@ class Marker extends Control:
 		draw_polygon(_poly, cols)
 		var u := 11.0 if small else 13.0
 		var gc := Vector2(0, -8) if small else Vector2(0, -17.5)
-		draw_texture_rect(glyph, Rect2(gc - Vector2(u, u) * 0.5, Vector2(u, u)), false)
+		if kind == "windbell":
+			var ivory := Color("fff7de")
+			draw_circle(gc - Vector2(0, 5), 1.3, ivory)
+			draw_arc(gc, 4.0, PI, TAU, 12, ivory, 1.7, true)
+			draw_polyline(PackedVector2Array([gc + Vector2(-4, 0), gc + Vector2(-5.4, 3),
+				gc + Vector2(5.4, 3), gc + Vector2(4, 0)]), ivory, 1.7, true)
+			draw_circle(gc + Vector2(0, 5.1), 1.4, ivory)
+		else:
+			draw_texture_rect(glyph, Rect2(gc - Vector2(u, u) * 0.5, Vector2(u, u)), false)
 
 
 ## her arrow: a pale pulsing halo, a gold wedge in a white rim turned to her heading, her name under it
@@ -996,6 +1007,12 @@ func _build() -> void:
 		if region == "":
 			_home = G.t("gameplay.wilds.region."+wild.region_of(pp.x,pp.z))
 		_sub = G.t("chart.count",{"n":wild.wstate().lm.size(),"max":wild.lms.size(),"s":wild.star_count(),"total":wild.star_total()})
+	var bells = G.sys("windbells")
+	if bells:
+		var guide: Dictionary = bells.guidance()
+		if not guide.is_empty():
+			_home = guide.card.title
+			_sub = guide.card.objective
 	_caption()
 	_paint_stamps()
 	for c in foot.get_children():
@@ -1287,6 +1304,7 @@ func _field_notes() -> void:
 
 
 func _ink_routes() -> void:
+	_draw_wind()
 	for leg in _legs:
 		var selected: bool = _over != null and _over.site == leg.id
 		var path: PackedVector2Array = leg.path
@@ -1489,7 +1507,7 @@ func _declutter() -> void:
 				continue
 			mk.visible = true
 			_taken.append(box)
-			if mk.tx and (mk.kind=="quest" or (mk.site!="" and z>=2.1)):
+			if mk.tx and (mk.kind=="quest" or (mk.kind=="windbell" and z>=1.55) or (mk.site!="" and z>=2.1)):
 				var label: Rect2 = mk.label_rect()
 				mk.tx.visible = not _hit(label) and Rect2(Vector2.ZERO,vw.size).encloses(label)
 				if mk.tx.visible:
@@ -1536,6 +1554,35 @@ func _hit(r: Rect2) -> bool:
 		if r.intersects(q):
 			return true
 	return false
+
+
+## Show closed passes even before the first crossing. Use the same ellipses and
+## elevation samples as movement and leave the open country's parchment clear.
+func _draw_wind() -> void:
+	var bells = G.sys("windbells")
+	if not bells:
+		return
+	for i in bells.routes.size():
+		if bells.stage(i) == 3:
+			continue
+		var r: Dictionary = bells.routes[i]
+		var c := to_screen(r.center.x, r.center.y)
+		var radii: Vector2 = r.radius * _scale
+		var ring := PackedVector2Array()
+		for j in 64:
+			ring.append(c + Vector2.from_angle(j * TAU / 64.0) * radii)
+		_routes.draw_colored_polygon(ring, Color("de87441e"))
+		ring.append(ring[0])
+		_routes.draw_polyline(ring, Color("f1b265cd"), 1.3, true)
+		var path := PackedVector2Array()
+		for p: Vector3 in r.path:
+			path.append(to_screen(p.x, p.z))
+		_routes.draw_polyline(path, Color("814e33"), 3.5, true)
+		_routes.draw_polyline(path, Color("ffe3a7"), 1.8, true)
+		for p: Vector3 in r.points:
+			var at := to_screen(p.x, p.z)
+			_routes.draw_circle(at, 3.8, Color("814e33"))
+			_routes.draw_circle(at, 2.4, Color("ffedc5"))
 
 
 func _draw_districts() -> void:

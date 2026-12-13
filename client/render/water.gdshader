@@ -13,6 +13,10 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_always, cull_back, diffuse_lambert, specular_disabled;
 #include "res://render/depth.gdshaderinc"
 
+// Leave GL's reserved depth/screen units free. Water uses the sky fill, never
+// the ground, roof, street lamp or cloud-shadow maps.
+#define MV_NO_CLOUD_SUN
+#define MV_NO_LAND_MAPS
 #include "res://render/look.gdshaderinc"
 #include "res://render/wake.gdshaderinc"
 
@@ -42,9 +46,14 @@ uniform vec3 flow_rect = vec3(0.0);
 uniform int wake_count = 0;
 // planar mirror (systems/water/mirror.gd): the world above the plane drawn from the reflected camera, linear HDR; alpha
 // = where something stands (no sky in it)
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 uniform sampler2D mirror_tex : filter_linear, repeat_disable;
+#endif
 uniform mat4 mirror_vp;             // world -> the mirror camera's clip space, as last drawn
-uniform float mirror_k = 0.0;       // 0 = off (analytic sky only)
+uniform float mirror_k = 0.0;       // scenery
+uniform sampler2D rider_tex : filter_linear, repeat_disable;
+uniform mat4 rider_ray;             // reflected direction -> tight portrait of the live rig
+uniform float rider_k = 0.0;
 // the sky along the reflected rays (systems/water/sky_probe.gd, web waterEnvironment): the sky alone from the camera,
 // looking along its heading tilted up; linear HDR
 uniform sampler2D sky_tex : filter_linear, repeat_disable;
@@ -260,6 +269,11 @@ void fragment() {
 	float shimmer = (texture(look_noise, chop*0.21 + vec2(t*0.013, -t*0.061)).g - 0.5)
 		* (1.0 - smoothstep(1.0, 6.0, chop_width));
 	// showers: rings on the surface near the camera (mv_weather.x, systems/weather)
+	// In light air the long swells still lift the sea, but the near surface
+	// reflects a continuous band of clouds. Keep rain and the pressure wake sharp.
+	float stillness = (1.0 - smoothstep(0.20, 1.15, mv_wind.z)) * (1.0 - mv_weather.x)
+		* (1.0 - smoothstep(18.0, 130.0, dist)) * (1.0 - river);
+	g *= 1.0 - 0.80 * stillness;
 	float rain_s = 0.0;
 	if (mv_weather.x > 0.01 && dist < 50.0) rain_s = rain_rings(p, t, g) * mv_weather.x * (1.0 - smoothstep(25.0, 50.0, dist));
 	// ripples and wake rings (web wRip: foam on their crests, a glow at night)
@@ -425,7 +439,8 @@ void fragment() {
 	float F = 0.02 + 0.98 * pow(1.0 - cs, 5.0);
 	F = clamp(mix(0.14 + 0.11 * cm - 0.07 * bay, 0.96, F), 0.0, 0.96) * (1.0 - foam_a);
 	// At low angles preserve some ocean colour through the overcast sky.
-	F *= 1.0 - (0.22 + 0.08 * blue) * fetch * sun_w * (0.57 + 0.43 * near_sea);
+	F = mix(F, max(F, 0.67 * (1.0 - foam_a) * smoothstep(0.18, 2.4, depth)), stillness);
+	F *= 1.0 - (1.0 - stillness * 0.85) * (0.22 + 0.08 * blue) * fetch * sun_w * (0.57 + 0.43 * near_sea);
 	vec3 R = reflect(view, nw);
 	R.y = abs(R.y) + 0.002;
 	R = normalize(R);
@@ -458,11 +473,14 @@ void fragment() {
 	}
 	vec3 refl = sky;
 	float open = 1.0;   // how much of the reflection is sky (glints and the far-sea bands ride on it)
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 	if (mirror_k > 0.001) {
 		// the plane point projected into the reflected camera's picture, bent by the waves more with distance (calm
 		// and readable at her feet; web water/glsl.js wReflTex)
 		// (web: the plane point at the pressure waves' height, not the swell's: wP.x, vPressure.x, wP.z)
 		vec4 rp = mirror_vp * vec4(v_wp.x, pr.x, v_wp.z, 1.0);
+		vec4 flat_ray = mirror_vp * vec4(view.x, -view.y, view.z, 0.0);
+		rp = mix(rp, flat_ray * dist, stillness);
 		vec2 ru = rp.xy / max(rp.w, 1e-4) * vec2(0.5, -0.5) + 0.5;
 		// the offsets move the sample the web's way on screen: both mirrors' pictures are left-right flipped (a proper
 		// rotation, mirror.gd / web reflect.js), but this one's v runs down where the web's runs up
@@ -470,7 +488,9 @@ void fragment() {
 		// the pressure waves' slopes bend the reflected ray (web bentRay)
 		vec3 bent = (VIEW_MATRIX * vec4(pr.y, 0.0, pr.z, 0.0)).xyz;
 		ru += vec2(bent.x, bent.z) * 0.023;
-		ru += offshore * vec2(0.026 * shimmer, 0.113 * shimmer + 0.035 * (s4.r - 0.5));
+		// Resolve the near bank in long, gently broken strokes. Keep the chop offshore.
+		float chop_k = mix(0.18, 0.76, smoothstep(8.0, 105.0, dist)) * (1.0 - 0.74 * stillness);
+		ru += offshore * chop_k * vec2(0.026 * shimmer, 0.113 * shimmer + 0.035 * (s4.r - 0.5));
 		vec2 edge = min(ru, 1.0 - ru);
 		vec4 m4 = textureLod(mirror_tex, clamp(ru, 0.001, 0.999), 0.0);
 		// alpha: where land, trees or people stand (the mirror clears to 0 and draws no sky)
@@ -480,12 +500,13 @@ void fragment() {
 		float mk = clamp((min(m.r, m.b) - m.g) / MIRROR_MARK, 0.0, 1.0);
 		m = max((m - vec3(MIRROR_MARK, 0.0, MIRROR_MARK) * mk) / max(1.0 - mk, 0.02), vec3(0.0));
 		cover *= 1.0 - mk;
-		cover *= 1.0 - fetch * (0.32 + 0.44 * smoothstep(0.02,0.22,abs(shimmer)));
+		cover *= 1.0 - fetch * chop_k * (0.32 + 0.44 * smoothstep(0.02,0.22,abs(shimmer)));
 		refl = mix(sky, m, cover);
 		open = 1.0 - cover;
 		// a broad directional fill keeps the shore and the rider whole across the waves (web: wF up to 0.38)
-		F = mix(F, max(F, 0.38 + 0.12 * cm - 0.16 * bay), cover * (1.0 - foam_a));
+		F = mix(F, max(F, 0.52 + 0.10 * cm - 0.20 * bay), cover * (1.0 - foam_a));
 	}
+#endif
 	refl *= 1.0 + 0.34 * facet + bank_face;
 	refl += vec3(0.014, 0.037, 0.040) * max(0.0, bank_face) * (1.0 - 0.8 * night);
 	refl = mix(refl, hor_col, 0.19 * max(0.0, facet));
@@ -501,8 +522,8 @@ void fragment() {
 	}
 	// Crests catch the cool sky between the darker, broken reflections
 	// of the headlands. Retain the calm planar mirror in the lakes.
-	refl = mix(refl, mix(refl * vec3(0.72,0.93,1.0), hor_col, 0.18 + 0.31 * abs(shimmer)), fetch * sun_w);
-	F *= 1.0 - 0.11 * sun_w * fetch;
+	refl = mix(refl, mix(refl * vec3(0.72,0.93,1.0), hor_col, 0.18 + 0.31 * abs(shimmer)), fetch * sun_w * (1.0 - 0.76 * stillness));
+	F *= 1.0 - 0.11 * sun_w * fetch * (1.0 - stillness);
 	vec3 X = refl * F;
 	// sun: broad glitter path + crisp glints on the crests
 	vec3 sun_c = mv_sun_col / 3.45;
@@ -512,7 +533,7 @@ void fragment() {
 	float glint = pow(sd, 980.0) * 7.0 + pow(sd, 165.0) * 0.95 * crest + pow(sd, 22.0) * 0.12;
 	X += sun_c * glint * sun_vis * open * (1.0 - foam_a) * (0.35 + 0.65 * amp_d + cm * 0.4);
 	// Broken flat highlights complement the tight reflected sun, fading before they alias.
-	float flecks = smoothstep(0.70, 0.86, 0.65 * s1.b + 0.35 * s2.b + 0.11 * trail_light);
+	float flecks = (1.0 - 0.78 * stillness) * smoothstep(0.70, 0.86, 0.65 * s1.b + 0.35 * s2.b + 0.11 * trail_light);
 	X += sun_c * (0.21 + 0.52 * sd) * flecks * sun_vis * open * shallows * (1.0 - foam_a);
 	float points = smoothstep(0.77, 0.96, ripple.x * ripple.y) * smoothstep(0.12, 0.7, rolls);
 	X += sun_c * (1.4 + 2.4 * sd) * points * open * sun_vis * (1.0 - smoothstep(12.0, 48.0, dist)) * (1.0 - foam_a);
@@ -597,6 +618,22 @@ void fragment() {
 		float tm = max(max(shallow.r, shallow.g), max(shallow.b, 1e-3));
 		bed *= mix(vec3(1.0), shallow / tm, 0.4 * smoothstep(0.0, 1.5, thick));
 		bed_k = 1.0;
+	}
+	// A plane mirror reflects the viewing ray, even when the sea mesh is lifted by
+	// the swell. A few millimetres of moving ripple keep the image in the water.
+	if (rider_k > 0.001 && view.y < -0.0001) {
+		vec4 ray = rider_ray * vec4(view.x, -view.y, view.z, 0.0);
+		vec2 uv = ray.xy / max(ray.w, 0.0001) * vec2(0.5, -0.5) + 0.5;
+		if (ray.w > 0.0 && all(lessThan(abs(uv - 0.5), vec2(0.5)))) {
+			vec2 wobble = vec2(g.x, -g.y) * 0.009 + vec2(0.002, 0.007) * shimmer * offshore;
+			uv += wobble * (1.0 - 0.58 * cm + 0.65 * mv_weather.x);
+			vec4 rider = textureLod(rider_tex, uv, 0.0);
+			// The tile is premultiplied. Keep the white wake, bright spray and rain on top.
+			float gloss = rider_k * (0.94 - 0.10 * mv_weather.x) * (1.0 - 0.52 * foam_a - 0.18 * pmask);
+			float mask = gloss * rider.a;
+			F = mix(F, 1.0, mask);
+			X = X * (1.0 - mask) + gloss * rider.rgb * vec3(0.87, 0.94, 1.0);
+		}
 	}
 	X = min(X, vec3(60.0));
 	ALBEDO = body * (1.0 - F) * mix(1.0, a0, bed_k);   // web: (1 - F) * (a * body + (1 - a) * bed) + X
