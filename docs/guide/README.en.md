@@ -35,13 +35,15 @@ You can change the default keys in Settings. In the browser, click the game to c
 
 Press F to call the broom. It cruises at 15 m/s, and holding Shift boosts it to 26 m/s at a cost in mana. Diving trades height for speed. Fly low and the broom presses a trail through the flower meadows that slowly stands back up, throwing petals and grass into the air. Skim the lake and it kicks up spray. The gold light in its wake only shows while you boost.
 
+**Can't call your broom in the mountains?** Press M to find the copper bell on your map. At the foot of the mountain, press E at the red flag to collect a letter. Follow the flags on foot past the hillside stamp. Press E at the summit to deliver the letter and ring the bell. You can now fly freely in that region. Visit the five mountains in any order. If you want to come back later, walk beyond the boundary to fly again.
+
 ![Elaina walks up to a large boulder on a hillside, grabs the rock and climbs, leaps up the face twice, pulls herself onto the top and stands there above a valley and woods.](../images/climb.gif)
 
 Walk up to rock faces, cliffs, boulders and house walls to grab on. Press Space to leap up and Q to let go. Elaina pulls herself up at the top. The eaves of a pitched roof give no footing. Aim for balconies, rooftop platforms and footbridges in town. Hold C on a steep downhill run to slide.
 
 ![Elaina skims Starscar Lake on her broom, throwing up a line of spray, then holds descend and dives straight into the water, surfaces and swims fast toward the middle of the lake, rings of ripples behind her.](../images/swim.gif)
 
-**Running out of stamina in the water? Press F to call your broom.** Sprinting, climbing and fast swimming draw on the twelve-petalled ring by your shoulder. When it turns red, let it refill before you run or climb again. In deep water, exhaustion makes you sink and the current carries you back to shore. Riding your broom costs no stamina.
+**Running out of stamina in the water? Where flight is allowed, press F to call your broom.** Sprinting, climbing and fast swimming draw on the twelve-petalled ring by your shoulder. When it turns red, let it refill before you run or climb again. In deep water, exhaustion makes you sink and the current carries you back to shore. Riding your broom costs no stamina.
 
 ## Build a boat with golden thread
 

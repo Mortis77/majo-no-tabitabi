@@ -3,7 +3,7 @@
 <p align="center">免费同人冒险游戏 · <a href="docs/guide/README.md">旅行手册</a> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">网页试玩</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.2.0-atelier.1/majo-windows.zip">Windows 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.2.0-atelier.1/majo-macos.zip">macOS 下载</a>
+  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">网页试玩</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-windows.zip">Windows 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-macos.zip">macOS 下载</a>
 </p>
 
 <p align="center">
@@ -46,14 +46,16 @@
 
 选择「踏上旅途」，走到房间的书桌前，按 <kbd>E</kbd> 翻开旅行记。学会骑帚后，按 <kbd>F</kbd> 唤出扫帚，空格上升，<kbd>C</kbd> 下降，按住 <kbd>Shift</kbd> 加速。忘了下一站去哪儿，按 <kbd>J</kbd> 翻手记，按 <kbd>M</kbd> 看地图。
 
-[完整操作表和玩法提示](docs/guide/README.md) · [选择游戏版本](https://weikezhang.cn/majo-no-tabitabi/) · [版本说明与校验文件](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.2.0-atelier.1)
+飞进封风界，风会把你轻轻送到地面。去找山脚飘着红旗的驿箱，替人送一封信到山顶，摇响归风铃，就能在这片山地自由飞行。
+
+[完整操作表和玩法提示](docs/guide/README.md) · [选择游戏版本](https://weikezhang.cn/majo-no-tabitabi/) · [版本说明与校验文件](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.3.0-atelier.1)
 
 网页版和桌面版共用同一套剧情和玩法，**存档各自保存在本地**。上方画面录自桌面版。网页版默认低画质，部分阴影和后期效果有所不同。
 
 <details>
 <summary>网页加载、安装和旧版存档</summary>
 
-- **网页**需要支持 WebGL 2 的浏览器。首次加载约 478 MiB，建议使用 Wi-Fi。断线后可复用已校验的资源。继续游戏时请用同一浏览器和站点地址。触屏请横握设备。
+- **网页**需要支持 WebGL 2 的浏览器。首次加载约 479 MiB，建议使用 Wi-Fi。断线后可复用已校验的资源。继续游戏时请用同一浏览器和站点地址。触屏请横握设备。
 - **Windows** 完整解压后运行最外层的 `majo-client.exe`。程序未签名。
 - **macOS** 打开 `Majo.app`。支持 Apple 芯片和 Intel，仅本地签名，未经公证。如果系统拦截了客户端，可以先玩网页版。
 
