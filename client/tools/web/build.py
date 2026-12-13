@@ -21,16 +21,19 @@ MIB = 1024 * 1024
 CUT = re.compile(rb"\x93\x4e[\x00-\x0f]")
 
 
-def blocks(path):
-    with path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as src:
-        p = 0
-        while p < len(src):
-            end = min(len(src), p + 4 * MIB)
-            match = CUT.search(src, p + MIB, end)
-            if match:
-                end = match.end()
-            yield src[p:end]
-            p = end
+def blocks(source):
+    if not isinstance(source, (bytes, bytearray, mmap.mmap)):
+        with Path(source).open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as src:
+            yield from blocks(src)
+        return
+    p = 0
+    while p < len(source):
+        end = min(len(source), p + 4 * MIB)
+        match = CUT.search(source, p + MIB, end)
+        if match:
+            end = match.end()
+        yield source[p:end]
+        p = end
 
 
 def split(path, folder):

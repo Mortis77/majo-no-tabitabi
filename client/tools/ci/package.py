@@ -28,6 +28,7 @@ import struct
 import subprocess
 import sys
 import zipfile
+import zlib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -139,6 +140,39 @@ Licences and credits: LICENSES/. Build details: VERSION.txt.
 """
 
 
+class PieceDeflater:
+    """One ZIP method-8 stream, with independent blocks at the same cuts as the Web export.
+
+    A full flush ends the block on a byte boundary without terminating the stream. A
+    standard unzipper (including the original desktop launcher) reads the original PCK.
+    Most of its compressed bytes now also exist verbatim in the browser's piece cache.
+    """
+    @staticmethod
+    def compress(data):
+        stream = zlib.compressobj(5, zlib.DEFLATED, -15)
+        encoded = stream.compress(data) + stream.flush(zlib.Z_FULL_FLUSH)
+        if len(encoded) + 18 >= len(data) * .99:
+            stream = zlib.compressobj(0, zlib.DEFLATED, -15)
+            return stream.compress(data) + stream.flush(zlib.Z_FULL_FLUSH)
+        return encoded
+
+    @staticmethod
+    def flush():
+        return b"\x03\x00"  # empty final fixed-Huffman block
+
+
+def write_pack(archive, info, source):
+    sys.path.insert(0, os.path.join(ROOT, "tools", "web"))
+    from build import blocks
+    with archive.open(info, "w", force_zip64=True) as entry:
+        # zipfile owns CRC, sizes and ZIP64. Fail closed if its writer contract changes.
+        if not hasattr(entry, "_compressor") or info.compress_type != zipfile.ZIP_DEFLATED:
+            raise RuntimeError("Expected CPython's DEFLATE entry writer")
+        entry._compressor = PieceDeflater()
+        for data in blocks(source):
+            entry.write(data)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", required=True, choices=["macos-universal", "windows-x86_64"])
@@ -222,7 +256,9 @@ def main():
             info.create_system = 3
             info.external_attr = (0o100000 | mode) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
-            if isinstance(data, (bytes, bytearray)):
+            if a.preview and name.endswith(".pck"):
+                write_pack(z, info, data)
+            elif isinstance(data, (bytes, bytearray)):
                 z.writestr(info, data)
             else:
                 with open(data, "rb") as src, z.open(info, "w", force_zip64=True) as dst:

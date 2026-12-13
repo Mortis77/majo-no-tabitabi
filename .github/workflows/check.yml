@@ -45,6 +45,10 @@ jobs:
           node tools/entry.mjs web "$RUNNER_TEMP/majo-web.zip"
           mkdir -p dist/play
           unzip -q "$RUNNER_TEMP/majo-web.zip" -d dist/play
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p majo-macos.zip -p majo-windows.zip -D "$RUNNER_TEMP"
+          android=$(node -p 'require("./site/android.json").tag')
+          gh release download "$android" --repo "$GITHUB_REPOSITORY" -p majo-android-arm64.apk -D "$RUNNER_TEMP"
+          python3 tools/download-pieces.py dist "$RUNNER_TEMP"
           node tools/client-web.mjs stage
           npm run verify:web
       - name: Upload playable site
