@@ -95,6 +95,10 @@ Optional hooks the player calls when the systems exist: `fx.burst(kind, at, opts
 `yaw`, `pitch`, `dist`, `forward`; `fov_kick(k)`, `snap()`, `set_behind(player_yaw)`,
 `await cinematic(pos, look, dur, ease)`, `release()`, `track` (captures: a fixed offset that follows her).
 Mouse sensitivity and invert-Y come from the settings `sens` / `invertY` (read at setup and on `settings:changed`).
+In free broom chase over water the shoulder drops by up to 1.05 m and the boom extends 0.95 m.
+This leaves room for the reflected hat without changing the steering pitch. The adjustment releases
+between 1.55 and 4.5 m, for steep views, targets and cinematics. Lens clearance uses the local pool level.
+
 The world streams around this camera, and `snap()` takes effect on the camera's next frame.
 Collision: a 0.24 m lens sphere is swept from her head out to the shoulder, then out to the wanted distance, against
 layer 1 (the world's static colliders, roofs' stepped slats included, and the terrain heightfield); a pull-in may lag

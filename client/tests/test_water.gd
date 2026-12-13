@@ -3,6 +3,46 @@ extends RefCounted
 ## crop and clip maths, what hides the water from the scan, which surfaces sample it; the sky probe; the rivers' flow.
 
 
+func _check_rider(t, water, player, pool_mat: ShaderMaterial) -> void:
+	var mr = water.mirror
+	t.ok(mr.rider_vp.world_3d == mr.vp.world_3d and mr.rider_vp.transparent_bg, "one live rig in a transparent tile")
+	t.ok(mr.rider_in_view(Vector3(0, -2, -6), 1.0, 0.6), "the reflected rider fits the camera")
+	t.ok(not mr.rider_in_view(Vector3(0, -7, -4), 1.0, 0.6), "a reflection outside the frame costs no draw")
+	t.ok(not mr.rider_in_view(Vector3(0, 0, 5), 1.0, 0.6), "nothing reflected behind the eye")
+	var lens := Camera3D.new()
+	t.root.add_child(lens)
+	lens.position = Vector3(2440, 2, -298)
+	var saved_pos: Vector3 = player.visual_pos
+	var mounted: bool = player.on_broom
+	player.visual_pos = Vector3(2440, 0.6, -305)
+	player.on_broom = true
+	water.set_mirror_scale(0.0, 2, false)
+	mr._update_rider(lens, 1.0, 0.6)
+	t.ok(mr.rider_on and not mr.on, "low and Web can reflect her without drawing the world")
+	t.eq(mr.rider_vp.size, Vector2i(224, 224), "bounded low-tier pass")
+	t.eq(mr.rider_cam.cull_mask, PlayerSystem.RIDER_LAYER | mr.LIGHT_LAYER, "the pass only sees her and its sun")
+	t.ok(float(water.mat.get_shader_parameter("rider_k")) > 0.99, "the sea shows a low pass")
+	t.eq(float(pool_mat.get_shader_parameter("rider_k")), 0.0, "the sea image cannot leak onto a higher pool")
+	var to_rider: Vector3 = player.visual_pos + Vector3.UP * 0.68 - Vector3(2440, -2, -298)
+	var clip: Vector4 = mr.rider_projection * Vector4(to_rider.x, to_rider.y, to_rider.z, 0.0)
+	t.ok(clip.w > 0.0 and absf(clip.x) + absf(clip.y) < 0.001, "the reflected ray hits the tile centre")
+	player.visual_pos.y = 25.0
+	mr._update_rider(lens, 1.0, 0.6)
+	t.ok(not mr.rider_on, "high flight retires the tile")
+	lens.position.y = 15.0
+	mr._draw_rider(lens, Vector3(2440, 13, -305), 12.0, 1.0)
+	t.eq(mr.rider_cam.global_position.y, 9.0, "reflect the eye about the local pool level")
+	t.eq(float(pool_mat.get_shader_parameter("rider_k")), 1.0, "the pool can reflect its own rider")
+	t.eq(float(water.mat.get_shader_parameter("rider_k")), 0.0, "a pool reflection stays out of the sea")
+	player.on_broom = false
+	mr._update_rider(lens, 1.0, 0.6)
+	t.ok(not mr.rider_on and mr.rider_vp.render_target_update_mode == SubViewport.UPDATE_DISABLED, "stop at dismount")
+	t.eq(float(pool_mat.get_shader_parameter("rider_k")), 0.0, "no stale image")
+	player.on_broom = mounted
+	player.visual_pos = saved_pos
+	lens.free()
+
+
 ## A stand-in world for the scan: open water everywhere (-5 m), one broad ridge (x 20-60 m, 10 m high).
 class Ridge:
 	func height_at(x: float, _z: float) -> float:
@@ -79,6 +119,8 @@ func run(t) -> void:
 	var lagoon = water.add_body(80.0, 80.0, water.sea_level, 20.0, 20.0, 1.0)
 	t.ok(bool(lagoon.material_override.get_meta("mirror", false)), "a body on the sea plane samples the mirror")
 	t.ok(lagoon.material_override.get_shader_parameter("mirror_tex") != null, "it has the mirror's texture")
+	t.ok(pool_mat.get_shader_parameter("rider_tex") != null, "raised pools share the live rider texture")
+	_check_rider(t, water, g.sys("player"), pool_mat)
 	water.remove_body(pool)
 	water.remove_body(lagoon)
 	t.ok(water.mat.get_shader_parameter("wave_tex") != null, "the painted wave tile is bound")

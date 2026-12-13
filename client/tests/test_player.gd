@@ -385,9 +385,17 @@ func _world_edge() -> void:
 	P.teleport(spot)
 	t.ok(P.on_broom and P.pos.y >= sea - 0.01 and P.safe == dry,
 		"edge: snapped on the broom over the sea she stays on the surface (y %.2f, sea bed %.2f) and keeps the dry safe spot" % [P.pos.y, W.height_at(spot.x, spot.z)])
+	await _fly(Vector3(2540.0, sea + 0.65, -150.0), PI / 2, 45)
+	t.ok(cam._water_frame > 0.85 and absf(cam.pitch + 0.18) < 0.001, "skim framing preserves the flight input")
+	var hat: Vector3 = P.visual_pos + Vector3.UP * 1.8
+	hat.y = 2.0 * sea - hat.y
+	var projected: Vector3 = g.camera.global_transform.affine_inverse() * hat
+	t.ok(projected.z < 0.0 and absf(projected.y) < -projected.z * tan(deg_to_rad(g.camera.fov * 0.5)),
+		"the chase includes the hat in the water")
 	var r := await _fly(Vector3(2580.0, sea + 10.0, -150.0), PI / 2, 90)
 	t.ok(r[0] < 3.0 and r[2] > 2600.0 and r[1] > sea and P.hp == P.max_hp and P.on_broom,
 		"edge: flying east across x 2600 no recovery (largest step %.2f m, x to %.1f, lowest y %.2f, hp %.1f)" % [r[0], r[2], r[1], P.hp])
+	t.ok(cam._water_frame < 0.01, "high flight releases the low-water framing")
 	var past: float = r[2]
 	r = await _fly(Vector3(P.EDGE - 40.0, sea + 10.0, -150.0), PI / 2, 240)
 	t.ok(r[0] < 3.0 and r[2] < P.EDGE and r[2] > P.EDGE - 30.0 and P.hp == P.max_hp,

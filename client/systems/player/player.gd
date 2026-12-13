@@ -51,6 +51,7 @@ const EDGE := 2800.0
 const EDGE_BAND := 100.0
 const OUT_OF_WORLD := 3000.0
 const WORLD_MASK := 1
+const RIDER_LAYER := 1 << 14  # visual layer 15, separate from the body’s physics layer
 const PLAYER_LAYER := 2
 ## The broom shaft's spring collider: along the holder's +Z like the shaft mesh (PlayerProps.broom); parked far below
 ## her (in the springs' space) while she walks, so it never touches her cloth.
@@ -258,8 +259,17 @@ func _build_body() -> void:
 	_broom_holder.position = Broom.SEAT
 	_broom_holder.visible = false
 	_tilt.add_child(_broom_holder)
+	_tag_rider(_broom_holder)
 	_wings = PlayerProps.wings()
 	_tilt.add_child(_wings)
+
+
+## Keep one live skeleton and one set of cloth springs. The main view still sees
+## these meshes, and water can draw just the mounted pair without the whole world.
+static func _tag_rider(root: Node3D) -> void:
+	for mesh: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+		if mesh.layers == 1:
+			mesh.layers = RIDER_LAYER
 
 
 ## The actor (rig) that draws her; the wardrobe calls this when an outfit's model is in.
@@ -272,6 +282,7 @@ func set_actor(a: Node3D) -> void:
 			a.get_parent().remove_child(a)
 		_tilt.add_child(a)
 	if a is Actor:
+		_tag_rider(a)
 		a.fidgets = true
 		if a.pose:
 			a.pose.style = "girl"

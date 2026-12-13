@@ -37,7 +37,9 @@ global uniform vec4 mv_moon;         // xyz direction to the Moon (its night pat
 // Story seasons (systems/look/seasons.gd): the land round a chapter's home ground follows the story season.
 global uniform vec4 mv_season;       // x winter 0..1, y autumn 0..1 (both fade), z snowfall 0..1, w roof code base (m)
 global uniform vec4 mv_season_rect;  // the season map's world rect: x0, z0, 1 / width, 1 / depth (m)
+#ifndef MV_NO_LAND_MAPS
 global uniform sampler2D mv_season_map;  // r zone weight (ragged soft edge), g fallen-leaf litter, b roof underside code
+#endif
 
 // The follow camera's near fade (systems/camera/camera.gd _near): x on 0/1 (off for trailer rigs, cinematics and the
 // free camera), y flora reach, z world-solid reach, w the cast's reach (m).
@@ -383,6 +385,7 @@ float mv_surface(sampler2DArray surf, sampler2D nz, vec3 wp, float dist, vec4 k,
 	return mix(0.5, T.g, mid);
 }
 
+#ifndef MV_NO_LAND_MAPS
 // The season map at a world point: x zone weight 0..1, y fallen-leaf litter 0..1, z the underside of a roof over the
 // point (m; -1e4 where open sky), w 1 under a roof. Zero outside the map. Callers test mv_season.x + mv_season.y first.
 vec4 mv_season_at(vec2 xz) {
@@ -392,6 +395,7 @@ vec4 mv_season_at(vec2 xz) {
 	float roof = step(0.004, m.b);
 	return vec4(m.r, m.g, mix(-1e4, mv_season.w + m.b * 32.0, roof), roof);
 }
+#endif
 // fresh snow (the story props' snow, f3f6fa) in linear light
 const vec3 MV_SNOW = vec3(0.896, 0.922, 0.955);
 
@@ -403,7 +407,9 @@ float mv_roll_k(vec3 c, float knee, float lim) {
 	return r / m;
 }
 
+#ifndef MV_NO_LAND_MAPS
 // The surface shaders' ambient, mv_ambient_at(): the sky fill x the City of Magic's street canyons + the night lamp
 // pools (web veilhook.js mvCanyonSky and light r3).
 #include "res://render/canyon.gdshaderinc"
 #include "res://render/lamps.gdshaderinc"
+#endif

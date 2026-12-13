@@ -2,7 +2,7 @@ extends Node
 ## Planar mirror of the world above the water plane (port of web src/world/water/reflect.js): a SubViewport sharing the
 ## world, drawn from a camera reflected across the plane y = level, sampled by render/water.gdshader with the ripples
 ## bending it. One plane: every water surface at sea level (sea, 镜湖, the rivers, the flooded trial lake). Pools at
-## other levels keep the analytic sky.
+## other levels keep the analytic sky. Nearby broom flight has an independent per-frame mirror at the local water height.
 ##
 ## What it draws: everything on the main camera's layers except the water itself (WATER_LAYER), the grass rings
 ## (SKIP_LAYER, set by systems/look) and fx (layer 20). No sky (web reflect.js: scene.background = null): it clears to
@@ -29,8 +29,10 @@ extends Node
 ##
 ## Cost (data/quality.json water_mirror = fraction of the output size per axis, 0 = off): one extra scene pass at that
 ## size; refreshed every `every` frames (2 on med / high: the reflection of moving things lags a frame; 1 on ultra).
-## stats() → {on, size, draws, shadow_draws, objects, scan_us, crop}.
+## The nearby rider has a separate 224–512 px square pass, even with no scenery pass.
+## stats() → {on, rider, rider_size, size, draws, shadow_draws, objects, scan_us, crop}.
 
+const RIDER_RADIUS := 1.95        # bounding radius of the mounted model, including the tail of the broom
 const WATER_LAYER := 1 << 18     # render layer 19: water surfaces (never in the mirror)
 const SUN_LAYER := 1 << 16       # render layer 17: the sky's sun (systems/sky SUN_LAYER)
 const LIGHT_LAYER := 1 << 15     # render layer 16: the mirror's shadowless sun (systems/sky MIRROR_LIGHT_LAYER)
@@ -51,6 +53,10 @@ const MARCH_STEP := 40.0         # m between height-field samples on the rest of
 var level := 0.0
 var scale := 0.0                 # fraction of the 3D view's size per axis; 0 = off
 var every := 1                   # refresh interval in frames
+var rider_vp: SubViewport
+var rider_cam: Camera3D
+var rider_on := false
+var rider_projection := Projection()
 var vp: SubViewport
 var cam: Camera3D
 var env: Environment
@@ -78,26 +84,10 @@ func setup(sky, lvl: float) -> void:
 	_sky = sky
 	level = lvl
 	_host = sky.view if sky and sky.get("view") else get_viewport()
-	vp = SubViewport.new()
-	vp.name = "WaterMirror"
-	vp.world_3d = _host.find_world_3d()
-	vp.use_hdr_2d = true
-	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
-	vp.audio_listener_enable_3d = false
-	vp.gui_disable_input = true
-	vp.msaa_3d = Viewport.MSAA_DISABLED
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-	vp.use_taa = false
-	vp.positional_shadow_atlas_size = 0
-	vp.transparent_bg = true         # alpha 0 where no land stands: the water shows its own sky there
-	vp.size = Vector2i(2, 2)
 	cam = Camera3D.new()
-	cam.name = "MirrorCamera"
-	vp.add_child(cam)
-	# inside the 3D view: Godot draws a viewport's sub-viewports before it, so the water samples this frame's mirror
-	_host.add_child.call_deferred(vp)
-	cam.set_deferred("current", true)
+	vp = _target("WaterMirror", cam)
+	rider_cam = Camera3D.new()
+	rider_vp = _target("RiderMirror", rider_cam)
 	if sky and sky.get("env"):
 		env = sky.env.duplicate()
 		env.glow_enabled = false
@@ -124,6 +114,7 @@ func setup(sky, lvl: float) -> void:
 		env.fog_sky_affect = 0.0
 		env.fog_aerial_perspective = 0.0
 		cam.environment = env
+		rider_cam.environment = env
 	light = DirectionalLight3D.new()
 	light.name = "MirrorSun"
 	light.layers = LIGHT_LAYER
@@ -143,8 +134,32 @@ func setup(sky, lvl: float) -> void:
 	RenderingServer.frame_pre_draw.connect(_pre_draw)
 
 
+func _target(label: String, camera: Camera3D) -> SubViewport:
+	var target := SubViewport.new()
+	target.name = label
+	target.world_3d = _host.find_world_3d()
+	target.use_hdr_2d = true
+	target.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	target.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	target.audio_listener_enable_3d = false
+	target.gui_disable_input = true
+	target.msaa_3d = Viewport.MSAA_DISABLED
+	target.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	target.use_taa = false
+	target.positional_shadow_atlas_size = 0
+	target.transparent_bg = true         # alpha 0 where no land stands: the water shows its own sky there
+	target.size = Vector2i(2, 2)
+	camera.name = label + "Camera"
+	target.add_child(camera)
+	# inside the 3D view: Godot draws a viewport's sub-viewports before it, so the water samples this frame's mirror
+	_host.add_child.call_deferred(target)
+	camera.set_deferred("current", true)
+	return target
+
+
 func set_scale(s: float, refresh_every := 1, with_shadows := true) -> void:
-	scale = clampf(s, 0.0, 1.0)
+	# The GL water shader reserves the available texture units for depth, sky and rider.
+	scale = 0.0 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else clampf(s, 0.0, 1.0)
 	every = maxi(1, refresh_every)
 	shadows = with_shadows
 	if scale <= 0.0:
@@ -156,7 +171,7 @@ func stats() -> Dictionary:
 	if not vp:
 		return {"on": false}
 	var rid := vp.get_viewport_rid()
-	return {"on": on, "scale": scale, "size": vp.size, "scan_us": scan_us, "crop": crop,
+	return {"on": on, "rider": rider_on, "rider_size": rider_vp.size, "scale": scale, "size": vp.size, "scan_us": scan_us, "crop": crop,
 		"draws": RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
 		"objects": RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME),
 		"shadow_draws": RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)}
@@ -285,13 +300,104 @@ func _apply() -> void:
 			m.set_shader_parameter("mirror_vp", view_proj)
 
 
-func _pre_draw() -> void:
-	if scale <= 0.0 or not is_inside_tree():
-		_off()
+## The live rig is opaque in this transparent tile. Its lens can point straight at her:
+## perspective ray directions only depend on the reflected eye, not the lens orientation.
+func _rider_off() -> void:
+	if not rider_on:
 		return
-	var root := get_tree().root if get_tree() else null
-	var c: Camera3D = root.get_camera_3d() if root else null
+	rider_on = false
+	_skip = every  # put the player back into the scenery pass on this frame
+	rider_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for m: ShaderMaterial in mats:
+		m.set_shader_parameter("rider_k", 0.0)
+
+
+func _update_rider(c: Camera3D, tx: float, ty: float) -> void:
+	var player = G.sys("player") if G.has_sys("player") else null
+	if not player or not player.on_broom or not player.actor or not (c.cull_mask & PlayerSystem.RIDER_LAYER):
+		_rider_off()
+		return
+	var pos: Vector3 = player.visual_pos
+	var plane: float = player.water_surface_at(pos.x, pos.z)
+	var h := pos.y - plane
+	if h < -0.2 or h >= 16.0 or c.global_position.y <= plane + 0.01 or not player.world_is_water(pos.x, pos.z):
+		_rider_off()
+		return
+	var center := pos + Vector3.UP * 0.68
+	# Cull the *reflected* bounding sphere, including the brush, against the actual game view.
+	var q := c.global_transform.affine_inverse() * Vector3(center.x, 2.0 * plane - center.y, center.z)
+	if not rider_in_view(q, tx, ty):
+		_rider_off()
+		return
+	var k := 1.0 - smoothstep(5.0, 16.0, h)
+	_draw_rider(c, center, plane, k)
+
+
+static func rider_in_view(q: Vector3, tx: float, ty: float) -> bool:
+	return q.z < RIDER_RADIUS and absf(q.x) + q.z * tx < RIDER_RADIUS * sqrt(1.0 + tx * tx) \
+		and absf(q.y) + q.z * ty < RIDER_RADIUS * sqrt(1.0 + ty * ty)
+
+
+func _draw_rider(c: Camera3D, center: Vector3, plane: float, k: float) -> void:
+	var eye := c.global_position
+	eye.y = 2.0 * plane - eye.y
+	var line := center - eye
+	var dist := line.length()
+	var up := c.global_basis.y
+	if absf(up.dot(line.normalized())) > 0.98:
+		up = c.global_basis.x
+	var pose := Transform3D(Basis.looking_at(line, up), eye)
+	var side := 512 if scale >= 0.65 else (384 if scale > 0.0 else 224)
+	if rider_vp.size.x != side:
+		rider_vp.size = Vector2i(side, side)
+	rider_cam.global_transform = pose
+	RenderingServer.camera_set_transform(rider_cam.get_camera_rid(), pose)
+	var angle := asin(minf(RIDER_RADIUS / maxf(dist, 0.01), 0.96))
+	rider_cam.set_perspective(rad_to_deg(angle * 2.0), 0.035, dist + RIDER_RADIUS + 0.1)
+	rider_cam.attributes = c.attributes
+	rider_cam.cull_mask = PlayerSystem.RIDER_LAYER | (SUN_LAYER if shadows and sun_shadows else LIGHT_LAYER)
+	rider_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if not rider_on:
+		_skip = every  # never mix a stale world-space rider with the new one
+	rider_on = true
+	# Rotation only. Projecting a direction keeps fine details stable far from the origin.
+	rider_projection = rider_cam.get_camera_projection() * Projection(Transform3D(pose.basis.transposed(), Vector3.ZERO))
+	for m: ShaderMaterial in mats:
+		var same_plane := absf(float(m.get_meta("water_y", level)) - plane) < 0.05
+		m.set_shader_parameter("rider_k", k if same_plane else 0.0)
+		if same_plane:
+			m.set_shader_parameter("rider_ray", rider_projection)
+
+
+func _sync_light() -> void:
+	var own := not (shadows and sun_shadows)
+	# the sun's light, direction and colour on the mirror's own light: two short cascades, or no shadow
+	var sun: DirectionalLight3D = _sky.sun if _sky and _sky.get("sun") else null
+	light.visible = own and sun != null and sun.visible
+	if light.visible:
+		light.shadow_enabled = shadows and sun.shadow_enabled
+		light.shadow_blur = sun.shadow_blur
+		light.shadow_bias = sun.shadow_bias
+		light.shadow_normal_bias = sun.shadow_normal_bias
+		light.global_transform = sun.global_transform
+		light.light_color = sun.light_color
+		light.light_energy = sun.light_energy
+		light.light_indirect_energy = sun.light_indirect_energy
+		light.light_specular = sun.light_specular
+	# the sky's air, this frame
+	var se: Environment = _sky.env if _sky and _sky.get("env") else null
+	if env and se:
+		env.fog_height = level - CLIP_FOG_DEPTH
+		env.ambient_light_color = se.ambient_light_color
+		env.ambient_light_energy = se.ambient_light_energy
+
+
+func _pre_draw() -> void:
+	if not is_inside_tree():
+		return
+	var c := get_tree().root.get_camera_3d()
 	if c == null or c.global_position.y <= level + 0.004:
+		_rider_off()
 		_off()
 		return
 	var ct := c.global_transform
@@ -301,6 +407,12 @@ func _pre_draw() -> void:
 	if c.keep_aspect == Camera3D.KEEP_WIDTH:
 		tx = tan(deg_to_rad(c.fov) * 0.5)
 		ty = tx * full.y / maxf(1.0, full.x)
+	_update_rider(c, tx, ty)
+	if rider_on:
+		_sync_light()
+	if scale <= 0.0:
+		_off()
+		return
 	# where on screen is water nothing hides? under the horizon line, in the columns whose rays land on visible water,
 	# up to the highest of them (rescanned every 7 frames, after 6 m or a 3 degree turn)
 	var y_top := horizon_ndc(ct, tx, ty)
@@ -346,27 +458,12 @@ func _pre_draw() -> void:
 	cam.set_frustum(near * ty * (mr.w - mr.y), Vector2(near * tx * (mr.x + mr.z) * 0.5, near * ty * (mr.y + mr.w) * 0.5), near, far)
 	var own := not (shadows and sun_shadows)
 	cam.cull_mask = (c.cull_mask | LIGHT_LAYER) & ~(WATER_LAYER | SKIP_LAYER | FX_LAYER | cull_out | (SUN_LAYER if own else LIGHT_LAYER))
-	# the sun's light, direction and colour on the mirror's own light: two short cascades, or no shadow
-	var sun: DirectionalLight3D = _sky.sun if _sky and _sky.get("sun") else null
-	light.visible = own and sun != null and sun.visible
-	if light.visible:
-		light.shadow_enabled = shadows and sun.shadow_enabled
-		light.shadow_blur = sun.shadow_blur
-		light.shadow_bias = sun.shadow_bias
-		light.shadow_normal_bias = sun.shadow_normal_bias
-		light.global_transform = sun.global_transform
-		light.light_color = sun.light_color
-		light.light_energy = sun.light_energy
-		light.light_indirect_energy = sun.light_indirect_energy
-		light.light_specular = sun.light_specular
+	if rider_on:
+		cam.cull_mask &= ~PlayerSystem.RIDER_LAYER
+	else:
+		_sync_light()
 	cam.attributes = c.attributes
 	view_proj = cam.get_camera_projection() * Projection(t.affine_inverse())
-	# the sky's air, this frame
-	var se: Environment = _sky.env if _sky and _sky.get("env") else null
-	if env and se:
-		env.fog_height = level - CLIP_FOG_DEPTH
-		env.ambient_light_color = se.ambient_light_color
-		env.ambient_light_energy = se.ambient_light_energy
 	vp.mesh_lod_threshold = (_host.mesh_lod_threshold if _host else 1.0) * 2.0 + 1.0
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	on = true

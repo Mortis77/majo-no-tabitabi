@@ -17,9 +17,9 @@ extends Node
 ##   remove_body(node)                 drop a surface added with add_body
 ##   event "water:bodies" (count) after add_body / remove_body (the world re-feeds the grass's bare pools)
 ##   sea_level                        0.0
-##   set_mirror_scale(s, every = 1, shadows = true)   planar mirror size (fraction of the view per axis, 0 = off:
-##                                    analytic sky only), refresh interval, sun shadows in it
-##   mirror_stats() -> Dictionary     {on, scale, size, draws, shadow_draws, objects} of the mirror pass
+##   set_mirror_scale(s, every = 1, shadows = true)   scenery mirror size (fraction of the view per axis), refresh
+##                                    interval and shadows. Zero keeps the sky and near rider.
+##   mirror_stats() -> Dictionary     {on, rider, rider_size, scale, size, draws, shadow_draws, objects}
 ##   MIRROR.WATER_LAYER / MIRROR.SKIP_LAYER   render layers the mirror never draws (water / grass and small things)
 ##   flow_at(x, z) -> Vector3          the rivers' current there: (vx, vz) m/s and the river weight 0..1 (web flowAt)
 
@@ -139,6 +139,7 @@ func setup() -> void:
 	plume.setup(root, ptier, MIRROR.FX_LAYER)
 	for m in _mats:
 		m.set_shader_parameter("mirror_tex", mirror.texture())
+		m.set_shader_parameter("rider_tex", mirror.rider_vp.get_texture())
 		m.set_shader_parameter("sky_tex", sky_probe.texture())
 	_wtime_hold = float(G.params.get("water-clock", "-1"))
 	_load_bodies()
@@ -206,7 +207,7 @@ static func grid_mesh(n: int, near := 2.0, far := GRID_FAR, exponent := 4.0) -> 
 	return m
 
 
-## Planar mirror size: a fraction of the 3D view per axis (0 = off: the water reflects the analytic sky only), drawn
+## Planar mirror size: a fraction of the 3D view per axis (0 = scenery off, rider still available), drawn
 ## every `every` frames, with the sun's shadows or lit by a shadowless copy of it (no shadow pass).
 func set_mirror_scale(s: float, every := 1, shadows := true) -> void:
 	if mirror:
@@ -234,6 +235,7 @@ func make_material(calm: float) -> ShaderMaterial:
 		m.set_shader_parameter("flow_rect", Vector3(-FLOW_HALF, -FLOW_HALF, 1.0 / (2.0 * FLOW_HALF)))
 	if mirror:
 		m.set_shader_parameter("mirror_tex", mirror.texture())
+		m.set_shader_parameter("rider_tex", mirror.rider_vp.get_texture())
 	if pressure:
 		m.set_shader_parameter("press_cell", pressure.cell)
 	if sky_probe:
@@ -302,6 +304,7 @@ func add_body(x: float, z: float, y: float, w: float, d: float, calm := 1.0, rou
 		pm.size = Vector2(w, d)
 		mi.mesh = pm
 	var m := make_material(calm)
+	m.set_meta("water_y", y)
 	m.set_meta("mirror", absf(y - sea_level) < 0.05)   # only surfaces on the mirror's plane sample it
 	mi.material_override = m
 	mi.position = Vector3(x, y - (0.01 if round else 0.0), z)
