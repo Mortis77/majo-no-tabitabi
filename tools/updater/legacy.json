@@ -1,0 +1,50 @@
+[
+  {
+    "version": 1,
+    "windows": {
+      "majo-client.exe": "d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562",
+      "majo-client.pck": "03f7abf91fec89ec89ca63ee4fd817877c3ed63f23ff29bcebb4683afa396e1c"
+    },
+    "macos": {
+      "Journey.app/Contents/Info.plist": "d137c1f1b6840d5e362eea51668aa34a6061d95f6b6f2018c0ceca3d342fe0b7",
+      "Journey.app/Contents/MacOS/魔女之旅 · 骑帚旅行": "294213dd43914cb5cd33454fb89f556fff23e031432b889fbf1264dceb3767d2",
+      "Journey.app/Contents/PkgInfo": "7e50a30efad50208a173203ced60818d693bb61266b75aa10927d1a2adce80cb",
+      "Journey.app/Contents/Resources/PrivacyInfo.xcprivacy": "0535353bb08c25b8ce5ed9ac7e442a5994f402e0f6cbc4bed668cfc63c2ceac3",
+      "Journey.app/Contents/Resources/icon.icns": "779ff524928785811d6d4c61f47a26491160b1092db9b610e85fcdfd9b2d2b2a",
+      "Journey.app/Contents/Resources/魔女之旅 · 骑帚旅行.pck": "03f7abf91fec89ec89ca63ee4fd817877c3ed63f23ff29bcebb4683afa396e1c",
+      "Journey.app/Contents/_CodeSignature/CodeResources": "1236864277124ad64880ab5e5bfaa67e58d74f485aa4dd7a604bebdd95680955"
+    }
+  },
+  {
+    "version": 2,
+    "windows": {
+      "majo-client.exe": "d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562",
+      "majo-client.pck": "6e80e5cd27ee98da1e1dac65ef622d98ee0fd9818304f7b4fda9860d37acb3ee"
+    },
+    "macos": {
+      "Journey.app/Contents/Info.plist": "d85c4dd68c2d60c0a2c122238615de47a4fcaf43cb16009e7774f54375058e7f",
+      "Journey.app/Contents/MacOS/魔女之旅 · 骑帚旅行": "db83492575dc2ac99826cc223d1fe54bac9cdd496d7b9e74b5892ae9e2037491",
+      "Journey.app/Contents/PkgInfo": "7e50a30efad50208a173203ced60818d693bb61266b75aa10927d1a2adce80cb",
+      "Journey.app/Contents/Resources/PrivacyInfo.xcprivacy": "0535353bb08c25b8ce5ed9ac7e442a5994f402e0f6cbc4bed668cfc63c2ceac3",
+      "Journey.app/Contents/Resources/icon.icns": "779ff524928785811d6d4c61f47a26491160b1092db9b610e85fcdfd9b2d2b2a",
+      "Journey.app/Contents/Resources/魔女之旅 · 骑帚旅行.pck": "6e80e5cd27ee98da1e1dac65ef622d98ee0fd9818304f7b4fda9860d37acb3ee",
+      "Journey.app/Contents/_CodeSignature/CodeResources": "9b40a0efe28a7bf55be04fb87ca1b97647ea882d39a4ae2d7bd089cf9e75131c"
+    }
+  },
+  {
+    "version": 3,
+    "windows": {
+      "majo-client.exe": "d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562",
+      "majo-client.pck": "c45230c0dd6a70d95c94aa4d0680cab28e434faa287a06c2256dd522cfe54f8f"
+    },
+    "macos": {
+      "Journey.app/Contents/Info.plist": "b25b5109252fa866c405f37dcff2014026d8d98d005a513ab5e0e787fe4977fb",
+      "Journey.app/Contents/MacOS/魔女之旅 · 骑帚旅行": "13c7a1a19284a192b9b1edd334b9d3c47c885ac52132f96e7d1f027cd9c60f20",
+      "Journey.app/Contents/PkgInfo": "7e50a30efad50208a173203ced60818d693bb61266b75aa10927d1a2adce80cb",
+      "Journey.app/Contents/Resources/PrivacyInfo.xcprivacy": "0535353bb08c25b8ce5ed9ac7e442a5994f402e0f6cbc4bed668cfc63c2ceac3",
+      "Journey.app/Contents/Resources/icon.icns": "779ff524928785811d6d4c61f47a26491160b1092db9b610e85fcdfd9b2d2b2a",
+      "Journey.app/Contents/Resources/魔女之旅 · 骑帚旅行.pck": "c45230c0dd6a70d95c94aa4d0680cab28e434faa287a06c2256dd522cfe54f8f",
+      "Journey.app/Contents/_CodeSignature/CodeResources": "f9fe94ee834a183199260851294812f1d5015e4dce422ea6e4049181b1634483"
+    }
+  }
+]
