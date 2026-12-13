@@ -30,5 +30,6 @@
   { "name": "trials", "script": "res://systems/trials/trials.gd" },
   { "name": "errands", "script": "res://systems/errands/errands.gd" },
   { "name": "travel_notes", "script": "res://systems/travel_notes/travel_notes.gd" },
+  { "name": "windbells", "script": "res://systems/windbells/windbells.gd" },
   { "name": "debug", "script": "res://systems/debug/debug.gd" }
 ]
