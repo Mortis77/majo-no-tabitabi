@@ -90,6 +90,9 @@ test('verify the client artifact before replacing the public site', t => {
   assert.equal(fs.readFileSync(path.join(play,'index.html'),'utf8'), styled);
   const home = fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(home, /href="\.\/play\/"/);
+  assert.equal((home.match(/<a class="file\b/g) || []).length, 3);
+  assert.doesNotMatch(home, /type="radio"|id="(?:routes|direct-file)"/);
+  assert.match(home, /id="pause-transfer"/);
   assert.match(home, /<video [^>]*muted loop playsinline[^>]*poster="\.\/sea\.webp"[^>]*data-src="\.\/sea-flight\.mp4"/);
   const film = fs.readFileSync(path.join(root, 'sea-flight.mp4'));
   assert.equal(film.toString('ascii', 4, 8), 'ftyp');

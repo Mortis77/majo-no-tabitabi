@@ -5,8 +5,11 @@ const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest(
 const MIB = 1048576;
 const valid = hash => /^[0-9a-f]{64}$/.test(hash);
 
+// A failed integrity check must never trigger an unverified download.
+class Unavailable extends Error {}
+
 async function checked(response, size, hash, report, reset) {
-    if (!response.ok) throw Error('HTTP ' + response.status);
+    if (!response.ok) throw new Unavailable('HTTP ' + response.status);
     const reader = response.body.getReader();
     const parts = [];
     let n = 0;
@@ -56,7 +59,10 @@ async function obtain(url, hash, size, cache, signal, progress) {
             return {blob, hit:false};
         } catch (e) {
             signal.throwIfAborted();
-            if (attempt === 3) throw e;
+            if (attempt === 3) {
+                if (abort.signal.aborted || e instanceof TypeError) throw new Unavailable('Network');
+                throw e;
+            }
             progress?.(0);
         } finally {
             clearTimeout(timer);
@@ -137,18 +143,16 @@ function install() {
     if (!dialog?.showModal) return;
     if (location.hash === '#download') $('#get').click();
     const choices = [...document.querySelectorAll('.file')];
-    if (!globalThis.crypto?.subtle || !globalThis.DecompressionStream || !globalThis.AbortSignal?.prototype.throwIfAborted ||
-        !choices.every(a => valid(a.dataset.plan))) return;
+    if (!globalThis.crypto?.subtle || !globalThis.DecompressionStream || !globalThis.AbortSignal?.prototype.throwIfAborted) return;
     const base = new URL('.', document.baseURI);
-    const mode = $('#routes'), fast = $('#fast'), panel = $('#transfer');
+    const panel = $('#transfer');
     const stat = $('#transfer-info'), progress = $('#transfer-meter');
-    const pause = $('#pause-transfer'), save = $('#save-file'), direct = $('#direct-file');
+    const pause = $('#pause-transfer'), save = $('#save-file');
     const text = panel.dataset;
     const webKey = 'majo-journey-1-' + new URL('play/', base).href;
     const prefix = 'majo-files-1-' + base.href + '|';
     const extraKey = prefix + choices.map(link => link.dataset.plan).join('.');
     let job, current, ready, paint;
-    mode.hidden = false;
     function stop() {
         job?.abort();
         job = null;
@@ -161,8 +165,6 @@ function install() {
         panel.hidden = true;
         current?.removeAttribute('aria-current');
     }
-    mode.addEventListener('change', clear);
-    direct.addEventListener('click', () => { if (job) paused(text.paused); });
     dialog.addEventListener('close', clear);
     function paused(message) {
         stop();
@@ -179,13 +181,14 @@ function install() {
         panel.hidden = pause.hidden = false;
         save.hidden = true;
         pause.textContent = text.pause;
-        direct.href = link.href;
         progress.value = 0;
         stat.textContent = text.start;
         const start = performance.now();
         const name = new URL(link.href).pathname.split('/').pop();
         const kind = link.querySelector('span').firstChild.textContent.trim();
+        let received = false;
         function update(done, total, reused, checking) {
+            if (!checking && done > reused) received = true;
             cancelAnimationFrame(paint);
             paint = requestAnimationFrame(() => {
                 if (signal.aborted) return;
@@ -222,12 +225,28 @@ function install() {
                     .filter(key => key.startsWith(prefix) && key !== extraKey)
                     .map(key => caches.delete(key)))).catch(() => {});
             }
-        } catch {
-            if (!signal.aborted) paused(text.fail);
+        } catch (error) {
+            if (signal.aborted) return;
+            // Do not start a second full transfer after spending the player's bandwidth.
+            if (!(error instanceof Unavailable) || received || navigator.onLine === false) {
+                paused(text.fail);
+                return;
+            }
+            stop();
+            pause.hidden = true;
+            stat.textContent = text.backup;
+            save.removeAttribute('download');
+            save.href = link.href;
+            save.click();
         }
     }
     for (const link of choices) link.addEventListener('click', event => {
-        if (!fast.checked || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        // A missing plan affects only that platform. Its release URL remains usable.
+        if (!valid(link.dataset.plan)) {
+            clear();
+            return;
+        }
         event.preventDefault();
         if (link === current && (job || ready)) {
             if (ready) save.click();

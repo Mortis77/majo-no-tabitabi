@@ -52,9 +52,12 @@ For a visual check, compare the loading screen at 1600 × 900, 852 × 393 and 39
 
 ## Installer downloads on the game site
 
-The landing page keeps its GitHub Release URLs. With HTTPS, Web Crypto, streaming gzip and a pinned
-plan, the default option also offers parallel downloads under the same Pages path. A player can switch
-to the original links at any time. No third-party relay or credentials are involved.
+Selecting a platform starts a parallel download from the game site. Each platform has a pinned
+plan and a GitHub Release URL for compatibility. Browsers without Web Crypto or streaming gzip
+and platforms without a plan use that URL directly. If the site is unreachable after retries,
+the browser can use the release URL automatically before it receives any package bytes.
+Offline sessions, interrupted transfers and integrity errors keep the resume action.
+No third-party relay or credentials are involved.
 
 The release job downloads and verifies all four artifacts. After extracting the Web archive, run
 `python3 tools/download-pieces.py dist <release-folder>` before `node tools/client-web.mjs stage`.

@@ -3,7 +3,7 @@
 <p align="center">Free fan game · <a href="docs/guide/README.en.md">Field guide</a> · <a href="README.md">简体中文</a></p>
 
 <p align="center">
-  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">Play online</a> · <a href="https://weikezhang.cn/majo-no-tabitabi/#download">Accelerated downloads</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.2/majo-windows.zip">Windows</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.2/majo-macos.zip">macOS</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-android-arm64.apk">Android APK</a>
+  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">Play online</a> · <a href="https://weikezhang.cn/majo-no-tabitabi/#download">Accelerated downloads</a></strong> · Windows / macOS / Android
 </p>
 
 <p align="center">
@@ -55,7 +55,7 @@ The browser and desktop editions share the same story and mechanics. **Each keep
 <details>
 <summary>Loading, installation and existing saves</summary>
 
-- **Slow or interrupted downloads** can use the [site downloader](https://weikezhang.cn/majo-no-tabitabi/#download). Select your platform to fetch pieces in parallel and verify the assembled file. Use the same browser as the web game to reuse cached assets. The original GitHub links are available if browser storage is limited.
+- **Download the game** from the [game site](https://weikezhang.cn/majo-no-tabitabi/#download). Select your platform to start an accelerated download. The browser verifies the file before saving. Use the same browser as the web game to reuse cached data. If a download stops, select Resume.
 - **Browser** play requires WebGL 2. The first visit transfers about 479 MiB. Use Wi-Fi if possible. The loader can reuse verified files after a disconnection. Return with the same browser and site address to keep your save. On a touchscreen, turn the device sideways.
 - **Android preview** (about 529 MiB) requires ARM64, Android 7.0 or later and OpenGL ES 3. Play in landscape. Install each update over the previous preview. Uninstalling or clearing app data deletes local saves. [APK SHA-256](https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-android-arm64.apk.sha256)
 - **Windows** users should extract the whole archive and run the top-level `majo-client.exe`. The program is unsigned.
