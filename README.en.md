@@ -3,7 +3,7 @@
 <p align="center">Free fan game · <a href="docs/guide/README.en.md">Field guide</a> · <a href="README.md">简体中文</a></p>
 
 <p align="center">
-  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">Play online</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-windows.zip">Windows</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-macos.zip">macOS</a>
+  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">Play online</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-windows.zip">Windows</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-macos.zip">macOS</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-android-arm64.apk">Android APK</a>
 </p>
 
 <p align="center">
@@ -56,10 +56,11 @@ The browser and desktop editions share the same story and mechanics. **Each keep
 <summary>Loading, installation and existing saves</summary>
 
 - **Browser** play requires WebGL 2. The first visit transfers about 479 MiB. Use Wi-Fi if possible. The loader can reuse verified files after a disconnection. Return with the same browser and site address to keep your save. On a touchscreen, turn the device sideways.
+- **Android preview** (about 529 MiB) requires ARM64, Android 7.0 or later and OpenGL ES 3. Play in landscape. Install each update over the previous preview. Uninstalling or clearing app data deletes local saves. [APK SHA-256](https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-android-arm64.apk.sha256)
 - **Windows** users should extract the whole archive and run the top-level `majo-client.exe`. The program is unsigned.
 - **macOS** users can open `Majo.app` on Apple silicon or Intel. The app has a local signature and hasn’t been notarised. If your system blocks the desktop game, you can play in your browser.
 
-Upgrading from 0.1.0? Download the package once and extract it into a new folder. Use the same OS account to keep your save. From then on, the launcher downloads signed updates in the background and applies them at the next start. Updates are about 500 MiB each and can resume. You can turn them off in Settings.
+Upgrading the desktop client from 0.1.0? Download the package once and extract it into a new folder. Use the same OS account to keep your save. From then on, the launcher downloads signed updates in the background and applies them at the next start. Updates are about 500 MiB each and can resume. You can turn them off in Settings.
 
 </details>
 

@@ -1,6 +1,6 @@
 # Android client preview
 
-The Android export uses the same Godot project, scenes, Jolt simulation, quests, music, game saves and generated assets as the other clients. It builds a self-contained ARM64 APK for local testing. Its separate package name is `io.github.shoalrat.majo.preview`. The package requests vibration only. It has no network updater, account or cross-device storage.
+The Android export uses the same Godot project, scenes, Jolt simulation, quests, music, game saves and generated assets as the other clients. It builds a self-contained ARM64 APK for direct download from GitHub Releases. Its separate package name is `io.github.shoalrat.majo.preview`. The package requests vibration only. It has no network updater, account or cross-device storage.
 
 ## Running and testing
 
@@ -32,4 +32,8 @@ tools/test.sh --nosave --only=test_smoke
 2. Set `ANDROID_HOME` if the SDK is outside the standard macOS location or the local preview cache. `JAVA_HOME` and `ANDROID_BUILD_TOOLS` override detection. Run `bash tools/android/build.sh`. It uses an isolated temporary editor profile, verifies required assets, restores the template's themed icon alias, aligns for 16 KiB pages, signs, and checks the launcher, ABI and permissions.
 3. Install `builds/export/android/majo-preview-arm64.apk` on a test phone. Check first boot, the controls page, a new journey, movement, focus loss, Back, map pinching, and continuing the previous position after an in-place install. Use `adb -s SERIAL install -r builds/export/android/majo-preview-arm64.apk` when testing with an explicitly selected device.
 
-The first build creates the preview identity under `$HOME/.local/share/majo-android/preview` unless `MAJO_ANDROID_PREVIEW_KEYS` points elsewhere. Preserve and back up that directory securely. Never commit or distribute the private key or password. Android requires the same package and signing identity to upgrade without uninstalling. Increase the Android version code and version name in the preset for each distributed update. Public distribution and store signing are separate decisions.
+The first build creates the preview identity under `$HOME/.local/share/majo-android/preview` unless `MAJO_ANDROID_PREVIEW_KEYS` points elsewhere. Preserve and back up that directory securely. Never commit or distribute the private key or password. Android requires the same package and signing identity to upgrade without uninstalling. Increase the Android version code and version name in the preset for each distributed update. Store signing is a separate decision.
+
+## Direct downloads
+
+Publish the signed build as `majo-android-arm64.apk` and provide `majo-android-arm64.apk.sha256` alongside it. Run `shasum -a 256 majo-android-arm64.apk > majo-android-arm64.apk.sha256` in the staging directory. Record the tag, version name, byte count and hash in `site/android.json`. This file is independent of the signed desktop update feed. From the repository root, `node tools/entry.mjs android PATH_TO_APK` checks the local package. Pages checks both GitHub assets against the pinned metadata when publishing the matching release. Verify an in-place upgrade and a saved journey before announcing a new build.

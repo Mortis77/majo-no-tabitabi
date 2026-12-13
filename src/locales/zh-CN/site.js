@@ -7,8 +7,10 @@ export default {
   playFilm: '开启背景动画', pauseFilm: '暂停背景动画',
   choose: '选择客户端', close: '关闭',
   mac: 'Apple 芯片和 Intel', win: '64 位',
-  updates: '0.1.0 玩家请重新下载一次，原有存档可继续使用。新版会在后台下载更新，下次启动生效，可在设置中关闭。',
+  android: 'Android APK', androidSpec: 'ARM64 · 7.0+',
+  androidNotice: 'Android 请保留原应用，直接安装新版 APK。',
+  updates: '桌面版可自动更新并在下次启动时生效。0.1.0 玩家需重新下载一次。',
   windowsNotice: 'Windows 版未签名，SmartScreen 可能提示。请完整解压后运行 majo-client.exe。',
   macNotice: 'macOS 版仅有本地签名，未经 Apple 公证。系统如有拦截，可选择网页试玩。',
-  webInstead: '改用网页试玩', checksums: '校验文件', saves: '网页版和客户端各自保存进度。',
+  webInstead: '改用网页试玩', checksums: '桌面版校验', apkChecksum: 'APK 校验', saves: '各平台的进度分别保存在本机。',
 };

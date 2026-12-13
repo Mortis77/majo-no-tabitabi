@@ -33,7 +33,9 @@ HOME="$profile" ANDROID_USER_HOME="$profile/.android" ADB_SERVER_SOCKET=tcp:loca
   tools/godot.sh --headless --path . --export-release Android "$work/game.apk"
 # Godot 4.7 moves themed_icon.xml to icon.xml but leaves both resource
 # entries in resources.arsc. Preserve the alias before alignment and signing.
-python3 - "$work/game.apk" <<'PY'
+tools/godot.sh --headless --path . -s res://tools/ci/notices.gd -- --out="$work/notices.txt"
+python3 - "$work/game.apk" "$work/notices.txt" <<'PY'
+from pathlib import Path
 import sys, zipfile
 
 with zipfile.ZipFile(sys.argv[1], "a") as package:
@@ -45,6 +47,24 @@ with zipfile.ZipFile(sys.argv[1], "a") as package:
     alias = folder + "themed_icon.xml"
     if alias not in package.namelist():
         package.writestr(alias, package.read(folder + "icon.xml"))
+
+    # Keep redistribution notices with the offline APK, including sideloaded copies.
+    notices = {
+        "engine.txt": Path(sys.argv[2]),
+        "project.txt": Path("../LICENSE"),
+        "assets.md": Path("../CREDITS.md"),
+        "assets.json": Path("assets/web/manifest.json"),
+        "score.md": Path("docs/systems/score.md"),
+    }
+    fonts = sorted(Path("assets/web/fonts/zh-CN").glob("OFL*.txt"))
+    if not fonts:
+        sys.exit("Missing font licences")
+    notices.update({f.name: f for f in fonts})
+    for name, source in notices.items():
+        dest = "assets/licenses/" + name
+        if not source.stat().st_size or dest in package.namelist():
+            sys.exit("Empty or duplicate notice: " + name)
+        package.write(source, dest, compress_type=zipfile.ZIP_DEFLATED)
 PY
 "$bt/zipalign" -P 16 -f 4 "$work/game.apk" "$work/aligned.apk"
 

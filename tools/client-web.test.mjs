@@ -5,8 +5,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {verify, verifySite, stageRelease} from './client-web.mjs';
+import {checkAndroid} from './entry.mjs';
+
+const android = JSON.parse(fs.readFileSync(new URL('../site/android.json', import.meta.url), 'utf8'));
+const apk = 'majo-android-arm64.apk';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
+
+test('Android preview requires a matching published APK and checksum', () => {
+  const sums = android.sha256 + '  ' + apk + '\n';
+  const assets = [
+    {name:apk, state:'uploaded', size:android.bytes, digest:'sha256:' + android.sha256},
+    {name:apk + '.sha256', state:'uploaded', size:Buffer.byteLength(sums), digest:'sha256:' + sha(sums)},
+  ];
+  const meta = {tag_name:android.tag, draft:false, assets};
+  checkAndroid(meta);
+  assert.throws(() => checkAndroid({...meta, draft:true}), /Unexpected/);
+  assert.throws(() => checkAndroid({...meta, tag_name:'other'}), /Unexpected/);
+  for (const file of assets) {
+    assert.throws(() => checkAndroid({...meta, assets:[file]}), /Missing/);
+    for (const change of [{size:1}, {state:'starter'}, {digest:'sha256:' + sha('incorrect')}]) {
+      const bad = assets.map(a => a === file ? {...a, ...change} : a);
+      assert.throws(() => checkAndroid({...meta, assets:bad}), /mismatched/);
+    }
+  }
+});
 
 test('verify the client artifact before replacing the public site', t => {
   fs.mkdirSync('.tmp', {recursive:true});
@@ -81,6 +104,11 @@ test('verify the client artifact before replacing the public site', t => {
   const release = JSON.parse(Buffer.from(feed.data,'base64').toString('utf8'));
   assert.ok(home.includes('/download/'+release.tag+'/majo-windows.zip'));
   assert.equal(release.files.macos.sha256.length,64);
+  assert.ok(!Object.hasOwn(release.files, 'android'));
+  const url = 'https://github.com/shoal-rat/majo-no-tabitabi/releases/download/' + android.tag + '/' + apk;
+  assert.ok(home.includes('href="' + url + '"'));
+  assert.ok(home.includes('href="' + url + '.sha256"'));
+  assert.ok(home.includes(android.version));
   write('site/client-update.json', JSON.stringify({...feed,signature:'bad'}));
   assert.throws(() => verifySite(root), /update feed/);
   verifySite(root, true);

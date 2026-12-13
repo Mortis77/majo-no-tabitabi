@@ -3,7 +3,7 @@
 <p align="center">免费同人冒险游戏 · <a href="docs/guide/README.md">旅行手册</a> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">网页试玩</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-windows.zip">Windows 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-macos.zip">macOS 下载</a>
+  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">网页试玩</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-windows.zip">Windows 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-macos.zip">macOS 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-android-arm64.apk">安卓 APK</a>
 </p>
 
 <p align="center">
@@ -56,10 +56,11 @@
 <summary>网页加载、安装和旧版存档</summary>
 
 - **网页**需要支持 WebGL 2 的浏览器。首次加载约 479 MiB，建议使用 Wi-Fi。断线后可复用已校验的资源。继续游戏时请用同一浏览器和站点地址。触屏请横握设备。
+- **安卓预览版**（约 529 MiB）支持 ARM64、Android 7.0 及以上，需要 OpenGL ES 3。横屏游玩。更新时请手动覆盖安装，卸载或清除应用数据会丢失存档。[校验 APK 的 SHA-256](https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-android-arm64.apk.sha256)
 - **Windows** 完整解压后运行最外层的 `majo-client.exe`。程序未签名。
 - **macOS** 打开 `Majo.app`。支持 Apple 芯片和 Intel，仅本地签名，未经公证。如果系统拦截了客户端，可以先玩网页版。
 
-从 0.1.0 升级时，请重新下载并解压到新目录，使用原系统账户继续存档。之后从上面的入口启动，客户端会在后台下载已签名的更新，下次启动时生效。每次约 500 MiB，支持断点续传。可以在设置中关闭「自动更新客户端」。
+桌面版从 0.1.0 升级时，请重新下载并解压到新目录，使用原系统账户继续存档。之后从上面的入口启动，客户端会在后台下载已签名的更新，下次启动时生效。每次约 500 MiB，支持断点续传。可以在设置中关闭「自动更新客户端」。
 
 </details>
 
