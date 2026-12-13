@@ -154,7 +154,7 @@ func TestDesktopPieces(t *testing.T) {
 				return nil, e
 			}
 		} else {
-			data, e := os.ReadFile(filepath.Join(base, filepath.FromSlash(req.URL.Path)))
+			data, e := os.ReadFile(filepath.Join(base, filepath.FromSlash(strings.TrimPrefix(req.URL.String(), siteRoot))))
 			if e != nil {
 				return nil, e
 			}

@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {registerLocale, t, has} from '../src/core/i18n.js';
 import strings from '../src/locales/zh-CN/site.js';
-import {feed} from './update-feed.mjs';
+import {feed, migrationFeed} from './update-feed.mjs';
 
 const site = fileURLToPath(new URL('../site/', import.meta.url));
 const release = JSON.parse(fs.readFileSync(path.join(site, 'release.json'), 'utf8'));
@@ -73,12 +73,15 @@ export function entry(pack, dir) {
 
 export function stage(dir, pack) {
   for (const file of assets) fs.copyFileSync(path.join(site,file), path.join(dir,file));
-  fs.writeFileSync(path.join(dir,'client-update.json'), feed());
+  fs.writeFileSync(path.join(dir,'client-update.json'), migrationFeed());
+  fs.writeFileSync(path.join(dir,'client-update-v2.json'), feed());
   fs.writeFileSync(path.join(dir,'index.html'), entry(pack, dir));
 }
 
 export function checkEntry(dir, pack) {
-  if (fs.readFileSync(path.join(dir,'client-update.json'),'utf8') !== feed())
+  if (fs.readFileSync(path.join(dir,'client-update.json'),'utf8') !== migrationFeed())
+    throw Error('Incorrect v1 migration feed');
+  if (fs.readFileSync(path.join(dir,'client-update-v2.json'),'utf8') !== feed())
     throw Error('The update feed does not match the published downloads');
   if (fs.readFileSync(path.join(dir,'index.html'), 'utf8') !== entry(pack, dir))
     throw Error('Stale landing page or download links');
@@ -91,6 +94,17 @@ export function checkEntry(dir, pack) {
 // Check the exact binary before extraction. Desktop links and Pages use the same release.
 if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const [target, archive] = process.argv.slice(2);
+  if (target === 'migration') {
+    const meta = JSON.parse(fs.readFileSync(archive, 'utf8'));
+    const expected = JSON.parse(Buffer.from(JSON.parse(migrationFeed()).data, 'base64'));
+    if (meta.draft || meta.tag_name !== expected.tag || meta.target_commitish !== expected.commit)
+      throw Error('Wrong migration metadata');
+    for (const [kind, file] of Object.entries(expected.files)) {
+      if (!meta.assets.some(a => a.name === 'majo-'+kind+'.zip' && a.state === 'uploaded' &&
+          a.size === file.bytes && a.digest === 'sha256:'+file.sha256)) throw Error('Wrong migration asset '+kind);
+    }
+    process.exit(0);
+  }
   if (target === 'metadata') {
     feed();
     const meta = JSON.parse(fs.readFileSync(archive, 'utf8'));

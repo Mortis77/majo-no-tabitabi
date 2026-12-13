@@ -100,7 +100,15 @@ test('verify the client artifact before replacing the public site', t => {
   for (const platform of ['windows','macos'])
     assert.ok(home.includes('/majo-' + platform + '.zip'));
   assert.doesNotMatch(home, /\.bin|\.wasm|engine-|{{/);
-  const feed = JSON.parse(fs.readFileSync(path.join(root,'client-update.json'), 'utf8'));
+  const compat = JSON.parse(fs.readFileSync(path.join(root,'client-update.json'), 'utf8'));
+  const old = JSON.parse(Buffer.from(compat.data,'base64'));
+  assert.equal(old.kind,'migration');
+  assert.equal(old.serial,4);
+  for (const name of ['macos','windows']) assert.ok(old.files[name].bytes < 24*1048576);
+  write('site/client-update.json', '{}');
+  assert.throws(() => verifySite(root), /migration feed/);
+  stageRelease(root);
+  const feed = JSON.parse(fs.readFileSync(path.join(root,'client-update-v2.json'), 'utf8'));
   const release = JSON.parse(Buffer.from(feed.data,'base64').toString('utf8'));
   assert.ok(home.includes('/download/'+release.tag+'/majo-windows.zip'));
   assert.equal(release.files.macos.sha256.length,64);
@@ -109,7 +117,7 @@ test('verify the client artifact before replacing the public site', t => {
   assert.ok(home.includes('href="' + url + '"'));
   assert.ok(home.includes('href="' + url + '.sha256"'));
   assert.ok(home.includes(android.version));
-  write('site/client-update.json', JSON.stringify({...feed,signature:'bad'}));
+  write('site/client-update-v2.json', JSON.stringify({...feed,signature:'bad'}));
   assert.throws(() => verifySite(root), /update feed/);
   verifySite(root, true);
   write('site/index.html', home.replace('./play/', './stale/'));

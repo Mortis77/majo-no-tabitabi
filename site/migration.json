@@ -1,0 +1,24 @@
+{
+  "kind": "migration",
+  "tag": "client-v0.3.1-migration.1",
+  "commit": "8c454ffc996bb116c6640d23b62e4d0325c27b6a",
+  "serial": 4,
+  "files": {
+    "windows": {
+      "bytes": 2900525,
+      "sha256": "8625f409bfe08dba66d59026b22917308eb3bafb30c33c69218dcfc067d08e44",
+      "game": {
+        "majo-client.exe": "cbdde48a1d917fc72b93e9d8b947026664530206c18f89e6bb5432dfd2e6c312"
+      }
+    },
+    "macos": {
+      "bytes": 5464231,
+      "sha256": "76cbd6a9218e03d8a74beff873089aa115898d0feca4b26d89a7cebbf035d0b3",
+      "game": {
+        "Journey.app/Contents/Info.plist": "23af3b213eb5e525305f37638d6b0fa35f556d0bdcd24645b863ecbf60bc4511",
+        "Journey.app/Contents/MacOS/MajoUpdate": "e8aade39c43e1d47d136567aa3caa9bc81915e6fe6a5384642fb073f44e2bf14",
+        "Journey.app/Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b"
+      }
+    }
+  }
+}
