@@ -520,9 +520,11 @@ func _sync_ui(dt: float) -> void:
 		gp = G.sys("gameplay")
 	if gp and gp.get("race_running"):
 		return   # the race owns the tracker while it runs (trials: "" when none)
-	var tr: Dictionary = {}
+	var bells = G.sys("windbells")
+	var detour: Dictionary = bells.guidance() if bells else {}
+	var tr: Dictionary = detour.get("card", {})
 	var er = G.sys("errands")
-	if er and er.has_method("tracker"):
+	if tr.is_empty() and er and er.has_method("tracker"):
 		var e = er.tracker()
 		if e is Dictionary:
 			tr = e
@@ -534,9 +536,11 @@ func _sync_ui(dt: float) -> void:
 		if ui.has_method("set_tracker"):
 			ui.set_tracker(tr)
 	var list: Array = []
+	if detour.has("pin"):
+		list.append(detour.pin)
 	var tracked = tracked_id()
 	var w = G.sys("world")
-	for id in active():
+	for id in (active() if detour.is_empty() else []):
 		var main: bool = defs[id].get("main", false)
 		if not main and id != tracked:
 			continue

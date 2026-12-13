@@ -660,7 +660,7 @@ func _map_markers() -> Array:
 			for p in Q.targets(id):
 				if p is Vector3:
 					out.append({"x": p.x, "z": p.z, "icon": "main", "kind": "quest", "label": G.t("story.quests.%s.title" % id)})
-	for name in ["travel_notes", "wilds", "trials", "errands"]:
+	for name in ["travel_notes", "wilds", "trials", "errands", "windbells"]:
 		var s = G.sys(name)
 		if s and s.has_method("markers"):
 			out.append_array(s.markers())
@@ -674,9 +674,10 @@ func _lore() -> Array:
 		if fl.get(id, false):
 			out.append({"id": id, "title": G.t("story.notes.%s.title" % id), "text": G.t("story.notes.%s.text" % id)})
 	out.append_array(layer.notes())
-	var tn = G.sys("travel_notes")
-	if tn and tn.has_method("journal"):
-		out.append_array(tn.journal())
+	for provider in ["travel_notes", "windbells"]:
+		var tn = G.sys(provider)
+		if tn and tn.has_method("journal"):
+			out.append_array(tn.journal())
 	var tr = G.sys("trials")
 	if tr and tr.has_method("page_notes"):
 		out.append_array(tr.page_notes())

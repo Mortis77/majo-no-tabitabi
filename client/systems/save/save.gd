@@ -336,7 +336,7 @@ func _collect_player(st) -> void:
 	sp["yaw"] = snappedf(float(P.yaw), 0.001)
 	sp["hp"] = snappedf(float(P.hp), 0.1)
 	sp["mana"] = snappedf(float(P.mana), 0.1)
-	if P.on_broom:
+	if P.on_broom or P.wind_landing:
 		var w = G.sys("world")
 		if w and w.has_method("height_at") and P.has_method("ground_y_at"):
 			sp["y"] = snappedf(P.ground_y_at(p.x, p.z, p.y) + 0.02, 0.01)
