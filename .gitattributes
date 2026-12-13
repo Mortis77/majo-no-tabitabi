@@ -1,3 +1,5 @@
 site/release.json text eol=lf
 site/release.sig text eol=lf
+site/migration.json text eol=lf
+site/migration.sig text eol=lf
 tools/updater/public.pem text eol=lf
