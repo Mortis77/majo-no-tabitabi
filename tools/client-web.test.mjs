@@ -127,3 +127,38 @@ test('verify the client artifact before replacing the public site', t => {
   index();
   assert.throws(() => verify(dir), /Invalid part/);
 });
+
+test('accelerated archive reuses compressed and decoded bytes and rejects invalid output', async () => {
+  const {reconstruct} = await import('../site/transfer.mjs');
+  const raw = Buffer.from('rain and sunlight'.repeat(60));
+  const gzip = gzipSync(raw);
+  const extra = Buffer.from('verified header');
+  const output = Buffer.concat([extra, raw.subarray(5,400), gzip]);
+  const plan = {
+    name:'majo-android-arm64.apk', bytes:output.length, step:4194304,
+    hashes:[sha(output)],
+    parts:[
+      [sha(gzip), gzip.length, raw.length, [[5,extra.length,395]]],
+      [sha(extra), extra.length, 0, [[0,0,extra.length]]],
+      [sha(gzip), gzip.length, gzip.length, [[0,extra.length+395,gzip.length]]],
+    ],
+  };
+  const makeCache = (name, data) => ({
+    match:async url => {
+      assert.equal(url, 'https://example.test/a/' + name + '/' + sha(data) + '.bin');
+      return new Response(data);
+    }
+  });
+  const options = {base:'https://example.test/a/', slots:2, signal:new AbortController().signal,
+    stores:{web:makeCache('play/pieces',gzip),extra:makeCache('downloads',extra)}, update() {}};
+  const blob = await reconstruct(plan, options);
+  assert.equal(blob.type, 'application/vnd.android.package-archive');
+  assert.deepEqual(Buffer.from(await blob.arrayBuffer()), output);
+  await assert.rejects(reconstruct({...plan,hashes:[sha(raw)]}, options), /Output digest/);
+  const bad = structuredClone(plan);
+  bad.parts[1][3][0][1] = 1;
+  await assert.rejects(reconstruct(bad, options), /Coverage/);
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(reconstruct(plan, {...options,signal:aborted.signal}), {name:'AbortError'});
+});

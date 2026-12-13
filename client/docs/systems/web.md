@@ -49,3 +49,24 @@ The choice of editions lives at the site root. The loading screen belongs to `pl
 The Pages job verifies the release selected by `site/release.json` before unpacking `majo-web.zip` into `dist/play/`. From the repository root, `node tools/client-web.mjs stage` refreshes the inline stylesheet and artwork in that copy using `build.py --restyle`. This also works with a release that still contains the previous picture. The signed archive stays intact. `npm run verify:web` checks both the image bytes and the versioned URL along with the game and entry page. A local `npm run serve` refreshes the styles in an existing distribution before serving it.
 
 For a visual check, compare the loading screen at 1600 × 900, 852 × 393 and 390 × 844. In landscape the title and progress stay on the left. In portrait the crop centres on the rider, with the title above the hat and the meter below. Check the initial touch prompt as well as the download state.
+
+## Installer downloads on the game site
+
+The landing page keeps its GitHub Release URLs. With HTTPS, Web Crypto, streaming gzip and a pinned
+plan, the default option also offers parallel downloads under the same Pages path. A player can switch
+to the original links at any time. No third-party relay or credentials are involved.
+
+The release job downloads and verifies all four artifacts. After extracting the Web archive, run
+`python3 tools/download-pieces.py dist <release-folder>` before `node tools/client-web.mjs stage`.
+Desktop ZIPs use standard DEFLATE full flushes at Web export boundaries. The site reuses matching
+compressed bytes. The Android recipe can instead copy ranges of decoded assets. The generator only
+uses exact matches and checks the entire reconstruction against each published binary. It rejects
+a staging tree above 970 MB before landing assets. Download metadata and literal blocks stay in
+the deployment artifact, outside Git. A local site without generated plans falls back to GitHub.
+
+The HTML pins each plan's SHA-256. The browser checks the plan, verifies every cached or downloaded
+piece, checks offsets, and verifies all consecutive 4 MiB output slices before offering the file.
+The Web cache is the same one used by the game. Installer-only blocks use a separate versioned cache.
+Remote storage policy or a full disk can prevent reuse. A failed transfer never triggers another
+full-package download without user action. The existing desktop launcher continues to use signed
+full archives from GitHub with HTTP Range resume. Use the site downloader for another route.

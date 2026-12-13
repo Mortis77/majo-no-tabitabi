@@ -12,7 +12,8 @@ const release = JSON.parse(fs.readFileSync(path.join(site, 'release.json'), 'utf
 const android = JSON.parse(fs.readFileSync(path.join(site, 'android.json'), 'utf8'));
 const apk = 'majo-android-arm64.apk';
 const repo = 'https://github.com/shoal-rat/majo-no-tabitabi/releases';
-const assets = ['entry.css', 'sea.webp', 'sea-flight.mp4'];
+const assets = ['entry.css', 'sea.webp', 'sea-flight.mp4', 'transfer.mjs'];
+const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 registerLocale('zh-CN', 'site', strings);
 
 function size(bytes) {
@@ -33,7 +34,7 @@ export function checkAndroid(meta) {
   }
 }
 
-export function entry(pack) {
+export function entry(pack, dir) {
   const {tag, files} = release;
   if (!/^client-v[\w.-]+$/.test(tag)) throw Error('Invalid release tag');
   if (!/^client-v[\w.-]+$/.test(android.tag) || !/^[0-9a-f]{64}$/.test(android.sha256) ||
@@ -43,6 +44,8 @@ export function entry(pack) {
   const download = repo + '/download/' + tag + '/';
   const data = {
     release: repo + '/tag/' + tag,
+    styleId: digest(path.join(site, 'entry.css')).slice(0, 16),
+    scriptId: digest(path.join(site, 'transfer.mjs')).slice(0, 16),
     versionId: tag.slice(7).split('-')[0],
     loading: t('site.loading', {size:size(bytes)}),
     sums: download + 'SHA256SUMS',
@@ -50,6 +53,13 @@ export function entry(pack) {
     androidSize: size(android.bytes),
     androidVersion: android.version,
   };
+  // Plain local builds and old releases retain the original GitHub links.
+  for (const kind of ['windows', 'macos', 'android']) {
+    const hash = kind === 'android' ? android.sha256 : files[kind].sha256;
+    const plan = dir && path.join(dir,'downloads',hash+'.json');
+    data[kind+'Sha'] = hash;
+    data[kind+'Plan'] = plan && fs.existsSync(plan) ? digest(plan) : '';
+  }
   for (const key of ['macos', 'windows']) {
     data[key] = download + 'majo-' + key + '.zip';
     data[key+'Size'] = size(files[key].bytes);
@@ -64,13 +74,13 @@ export function entry(pack) {
 export function stage(dir, pack) {
   for (const file of assets) fs.copyFileSync(path.join(site,file), path.join(dir,file));
   fs.writeFileSync(path.join(dir,'client-update.json'), feed());
-  fs.writeFileSync(path.join(dir,'index.html'), entry(pack));
+  fs.writeFileSync(path.join(dir,'index.html'), entry(pack, dir));
 }
 
 export function checkEntry(dir, pack) {
   if (fs.readFileSync(path.join(dir,'client-update.json'),'utf8') !== feed())
     throw Error('The update feed does not match the published downloads');
-  if (fs.readFileSync(path.join(dir,'index.html'), 'utf8') !== entry(pack))
+  if (fs.readFileSync(path.join(dir,'index.html'), 'utf8') !== entry(pack, dir))
     throw Error('Stale landing page or download links');
   for (const file of assets) {
     if (!fs.readFileSync(path.join(dir,file)).equals(fs.readFileSync(path.join(site,file))))
