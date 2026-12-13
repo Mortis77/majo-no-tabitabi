@@ -81,7 +81,12 @@ void fragment() {
 		float lm = clamp(lum(c), 0.0, 1.0);
 		float delta = lm * (1.0 - lm) * (4.0 * (contrast - 1.0) * (lm - 0.5) + mid_lift * (2.0 - lm));
 		if (delta < 0.0) c *= 1.0 + delta / max(0.0001, lm);
-		else c += (1.0 - c) * delta / max(0.0001, 1.0 - lm);
+		else {
+			// Raising mids towards white drains colour from grass and dark
+			// cloth. Share the lift across channels until one reaches white.
+			float lift_y = min(delta, max(0.0, 1.0 - max(max(c.r, c.g), c.b)));
+			c += lift_y + (1.0 - c) * (delta - lift_y) / max(0.0001, 1.0 - lm);
+		}
 		c *= 1.0 - hi_roll * 0.1 * smoothstep(0.58, 1.0, lum(c));
 		float shd = 1.0 - smoothstep(0.0, 0.45, l);
 		c *= mix(vec3(1.0), sh_tint, shd * shd);

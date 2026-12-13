@@ -77,8 +77,8 @@ void fragment() {
 	} else if (v_k.x > 2.5) {
 		c *= 0.55 + 0.45 * step(0.5, fract(v_uv.y * 4.0));   // bee stripes
 	}
-	ALBEDO = c;
-	EMISSION = c * v_k.w;
+	ALBEDO = mv_surface_out(c);
+	EMISSION = mv_surface_out(c * v_k.w);
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 }

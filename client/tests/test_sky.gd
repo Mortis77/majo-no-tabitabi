@@ -50,6 +50,15 @@ func run(t) -> void:
 	# by day the clouds are the web's sunlit key, exactly as before
 	sky.set_hour(12.0)
 	await t.frames(3)
+	# Exercise the LDR path on a headless runner too. Preserve art exposure
+	# while the finite-range scene target stores a dimmer picture.
+	var scene_exposure: float = sky.env.tonemap_exposure
+	sky.env.tonemap_exposure = 0.4
+	sky._update(0.0)
+	var recovered := float(sky.post_mat.get_shader_parameter("tone_exp")) * 0.4
+	t.ok(is_equal_approx(recovered, sky._exp * float(sky.LOOKS[sky.look_name]["exp"])), "the viewport restores highlights before the look")
+	sky.env.tonemap_exposure = scene_exposure
+	sky._update(0.0)
 	var lit: Vector3 = sky.sky_mat.get_shader_parameter("cloud_lit")
 	var sh: Vector3 = sky.sky_mat.get_shader_parameter("cloud_sh")
 	t.ok(lit.is_equal_approx(Vector3(1.25, 1.25, 1.25)), "noon: cloud_lit is the sunlit white (%s)" % lit)

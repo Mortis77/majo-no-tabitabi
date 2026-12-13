@@ -35,8 +35,6 @@ uniform sampler2D column_blur : filter_linear, repeat_disable;   // r, g = the b
 uniform vec4 column_box = vec4(0.0, 0.0, 0.0002, 0.0);          // corner x, z (m), 1 / span, ready
 
 const vec3 MOON_GLOW = vec3(0.74, 0.82, 1.0);   // render/sky.gdshader's (the Moon's silver lining)
-const vec3 CLEAR_BELLY = vec3(0.245, 0.365, 0.56); // render/sky.gdshader's clear-day shade and crowns (r19)
-const vec3 CLEAR_CROWN = vec3(1.48, 1.49, 1.55);
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy * 2.0, 0.0, 1.0);   // the 1 x 1 quad covers the screen
@@ -247,6 +245,19 @@ void fragment() {
 		float phase = 0.14 + 0.86 * pow(max(dot(dir, mv_sun_dir), 0.0), 2.4);
 		beams = shaft_col * shaft_k * min(0.85, energy * 0.014 * phase) * smoothstep(1.0, 10.0, min(st, 820.0));
 	}
-	ALBEDO = mv_surface_out(cloud.rgb + beams * (1.0 - cloud.a));
+	float transmittance = 1.0 - cloud.a;
+	vec3 veil = cloud.rgb + beams * transmittance;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// GL adds the premultiplied layer to an encoded framebuffer. Adding
+	// an encoded beam directly bleaches distant hills and water. Approximate
+	// the difference of the encoded colours using a square-root transfer.
+	// Estimate the backdrop from distance so transparent water can remain
+	// visible without an extra screen copy or another texture unit.
+	vec3 backdrop = mix(vec3(0.13), mv_fog_col, smoothstep(25.0, 340.0, st));
+	vec3 delta = sqrt(max(veil + transmittance * backdrop, vec3(0.0)))
+		- transmittance * sqrt(max(backdrop, vec3(0.0)));
+	veil = delta * delta;
+#endif
+	ALBEDO = mv_surface_out(veil);
 	ALPHA = cloud.a;
 }

@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 
 #include "res://render/country_rock.gdshaderinc"
 uniform float local_hour = 12.0;
@@ -105,8 +106,12 @@ void fragment() {
 	EMISSION = pigment * lit_glass;
 	ROUGHNESS = 0.83;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, EMISSION);
+	FOG = vec4(0.0);
+	EMISSION = vec3(0.0);
+#endif
 	ALBEDO = mv_surface_out(ALBEDO);
-	EMISSION = mv_surface_out(EMISSION);
 }
 
 void light() {
@@ -118,6 +123,9 @@ void light() {
 		DIFFUSE_LIGHT += (mv_ambient_at(n, key * ATTENUATION, 0.95, world_pos, INV_VIEW_MATRIX[3].xyz) + LIGHT_COLOR * band * ATTENUATION) / PI;
 		float hl = smoothstep(0.925, 0.993, max(0.0, dot(NORMAL, normalize(VIEW + LIGHT))));
 		SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * steel * hl / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * max(0.0, dot(NORMAL, LIGHT)) / PI;
 	}

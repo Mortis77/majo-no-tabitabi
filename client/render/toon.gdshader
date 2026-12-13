@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
@@ -206,6 +207,13 @@ void fragment() {
 	}
 	// weathering (r17): within 2.4 m of the ground a wall loses sky light, within ~1 m it takes the splash grime (a
 	// ragged band, darker and earthier); higher up, faint vertical rain streaks. Walls and posts only, not floors / roofs
+	// Limestone and plaster carry a little warm daylight into the cool
+	// arcades. Keep coloured paint, timber and glass out of this wash.
+	if (season_snow > 0.5 && !field_paint && (surf.x == 2.0 || surf.x == 3.0)) {
+		float chalk = smoothstep(0.11, 0.44, mv_lum(c.rgb)) * (1.0 - v_glass);
+		float warm = clamp(v_det_h + 0.16 * glass_n.y, 0.0, 1.0);
+		c.rgb *= mix(vec3(1.0), mix(vec3(0.994, 1.057, 1.142), vec3(1.11, 1.07, 1.003), warm), chalk);
+	}
 	v_foot = 0.0;
 	if (weather_k > 0.0 && ground_rect.z > 0.0 && !field_paint) {
 		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -240,9 +248,13 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));   // web post.js GTAO share (look.gdshaderinc)
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, EMISSION);
+	FOG = vec4(0.0);
+	EMISSION = vec3(0.0);
+#endif
 	METALLIC = 0.0;
 	ALBEDO = mv_surface_out(ALBEDO);
-	EMISSION = mv_surface_out(EMISSION);
 }
 
 void light() {
@@ -276,6 +288,15 @@ void light() {
 		// the whole ambient lives here (the environment's own ambient is black): see docs/systems/look.md
 		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(N, 0.0)).xyz);
 		DIFFUSE_LIGHT += mv_ambient_at(nw, lit, look_a.w, v_wp, INV_VIEW_MATRIX[3].xyz) * (1.0 - 0.4 * v_foot) / PI;
+		// Rain catches the view of the sky on the horizontal faces only.
+		if (surf.x == 3.0 && nw.y > 0.72) {
+			float film = mv_weather.y * smoothstep(0.72, 0.99, nw.y) * smoothstep(0.19, 0.62, v_det_h);
+			vec3 wet_sky = mix(mv_hemi_sky, mv_fog_col, 0.38);
+			SPECULAR_LIGHT += wet_sky * film * (0.008 + 0.155 * fres) * (1.0 - 0.69 * mv_sky.x);
+		}
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		// lanterns / point lights: half-wrapped, rolled off so a lamp beside a wall never clips it white
 		vec3 e = LIGHT_COLOR * ATTENUATION * clamp(ndl * 0.75 + 0.25, 0.0, 1.0) / PI;

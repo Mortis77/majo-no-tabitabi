@@ -18,6 +18,7 @@ render_mode blend_mix, depth_draw_always, cull_back, diffuse_lambert, specular_d
 #define MV_NO_CLOUD_SUN
 #define MV_NO_LAND_MAPS
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 #include "res://render/wake.gdshaderinc"
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
@@ -27,6 +28,7 @@ uniform sampler2D wave_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 zen_col = vec3(0.03, 0.25, 0.6);
 uniform vec3 hor_col = vec3(0.25, 0.6, 0.8);
 uniform bool refraction = true;
+uniform float scene_gain = 1.0;
 uniform vec3 land = vec3(1.0, 0.0, 0.0);   // the place's sun / dusk / night weights (web Veil zones wSun/wDusk/wNight)
 uniform float calm = 0.0;           // 1 = sheltered pool (smaller waves, fewer swash lines)
 // sheltered water on the sea plane (web wCalmAt): the lake (x, z, r), the moat ring (x, z, r0, r1), the flooded trial
@@ -81,6 +83,16 @@ varying vec3 v_wp;
 const float MIRROR_MARK = 8.0;      // the mirror's clip fog colour: magenta x 8 (systems/water/mirror.gd MARK)
 
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+
+// Reflections and the refracted bed come from views with the same
+// exposure as the main camera. Recover their light before shading again.
+vec3 w_view_light(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return mv_linear_input(c) * scene_gain;
+#else
+	return c;
+#endif
+}
 
 float w_basin(vec2 p) {
 	if (calm_trial.z < 1.0) return 0.0;
@@ -452,7 +464,7 @@ void fragment() {
 		if (pc.w > 1e-4) {
 			vec2 pu = pc.xy / pc.w * vec2(0.5, -0.5) + 0.5;
 			vec2 pe = min(pu, 1.0 - pu);
-			sky = mix(sky, textureLod(sky_tex, clamp(pu, 0.002, 0.998), 0.0).rgb, sky_k * smoothstep(0.0, 0.04, min(pe.x, pe.y)));
+			sky = mix(sky, w_view_light(textureLod(sky_tex, clamp(pu, 0.002, 0.998), 0.0).rgb), sky_k * smoothstep(0.0, 0.04, min(pe.x, pe.y)));
 		}
 	}
 	// the view's own sky along R where it is on screen (clouds, the sun's glow; web wSkyLow): the sky pixel there, or
@@ -468,7 +480,7 @@ void fragment() {
 			vec4 sp = INV_PROJECTION_MATRIX * vec4(su * 2.0 - 1.0, mv_clip_depth(zs), 1.0);
 			e *= zs <= 0.0 ? 1.0 : smoothstep(200.0, 320.0, -sp.z / sp.w);
 			// web: x 0.82, fading out as the camera climbs 12-55 m (from high up the probe's sky does the job)
-			sky = mix(sky, textureLod(screen_tex, su, 0.0).rgb, e * 0.82 * (1.0 - smoothstep(12.0, 55.0, abs(cam.y))));
+			sky = mix(sky, w_view_light(textureLod(screen_tex, su, 0.0).rgb), e * 0.82 * (1.0 - smoothstep(12.0, 55.0, abs(cam.y))));
 		}
 	}
 	vec3 refl = sky;
@@ -614,7 +626,7 @@ void fragment() {
 			vec4 test = INV_PROJECTION_MATRIX * vec4(su * 2.0 - 1.0, mv_clip_depth(textureLod(depth_tex, su, 0.0).r), 1.0);
 			su = mix(SCREEN_UV, su, smoothstep(0.015, 0.17, -test.z / test.w - surf_z));
 		}
-		bed = textureLod(screen_tex, su, 0.0).rgb;
+		bed = w_view_light(textureLod(screen_tex, su, 0.0).rgb);
 		float tm = max(max(shallow.r, shallow.g), max(shallow.b, 1e-3));
 		bed *= mix(vec3(1.0), shallow / tm, 0.4 * smoothstep(0.0, 1.5, thick));
 		bed_k = 1.0;
@@ -628,6 +640,10 @@ void fragment() {
 			vec2 wobble = vec2(g.x, -g.y) * 0.009 + vec2(0.002, 0.007) * shimmer * offshore;
 			uv += wobble * (1.0 - 0.58 * cm + 0.65 * mv_weather.x);
 			vec4 rider = textureLod(rider_tex, uv, 0.0);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+			// Undo premultiplication before decoding the translucent edge.
+			rider.rgb = w_view_light(rider.rgb / max(rider.a, 0.00392)) * rider.a;
+#endif
 			// The tile is premultiplied. Keep the white wake, bright spray and rain on top.
 			float gloss = rider_k * (0.94 - 0.10 * mv_weather.x) * (1.0 - 0.52 * foam_a - 0.18 * pmask);
 			float mask = gloss * rider.a;
@@ -648,7 +664,11 @@ void fragment() {
 		ALPHA = 1.0;
 	}
 	ALBEDO = mv_surface_out(ALBEDO);
-	EMISSION = mv_surface_out(EMISSION);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS), EMISSION);
+	FOG = vec4(0.0);
+	EMISSION = vec3(0.0);
+#endif
 }
 
 void light() {
@@ -656,6 +676,9 @@ void light() {
 		float sh = ATTENUATION;
 		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		DIFFUSE_LIGHT += (LIGHT_COLOR * clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * (0.35 + 0.65 * sh) * 0.6 + mv_ambient(nw, sh, 1.0)) / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * 0.4 / PI;
 	}

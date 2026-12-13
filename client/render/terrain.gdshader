@@ -15,6 +15,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 #include "res://render/marks.gdshaderinc"
 
 uniform sampler2D field : filter_linear, repeat_disable;
@@ -81,8 +82,8 @@ const vec3 ROCK_MOSS = vec3(0.1588, 0.3232, 0.0723);   // web lin(0x6f9a4c): mos
 const vec3 GRASS_TOP = vec3(1.07, 1.1, 0.98);     // web terrain/shader.js GRASS_TOP (x 0.6 here: the client's blades)
 // the shade between the blades' roots near the camera: r19 the blades' own root colour (render/grass.gdshader ROOT_SUN),
 // so no dark ground shows between the broad ribbons (web 0.6, 0.68, 0.74)
-const vec3 ROOT_SHADE = vec3(0.7, 0.8, 0.86);
-const vec3 ROOT_SHADE_GREY = vec3(0.6, 0.68, 0.74);   // the web's: a grey or wet day keeps it (r19)
+const vec3 ROOT_SHADE = vec3(0.76, 0.85, 0.88);
+const vec3 ROOT_SHADE_GREY = vec3(0.745, 0.826, 0.914);   // the web's: a grey or wet day keeps it (r19)
 // r19: the painted lawn's strokes, flecks and cavity at a little over half the web's strength (big soft shapes, little
 // high-frequency noise in the mid field)
 const float LAWN_DETAIL = 0.55;
@@ -304,7 +305,10 @@ void fragment() {
 	float wood = 0.0;
 	if (has_wood && has_field)
 		wood = smoothstep(0.24, 0.86, texture(wood_tex, (xz - field_rect.xy) / field_rect.zw).r) * smoothstep(2.4, 5.0, f.g);
-	c = mix(c, mix(vec3(0.1683, 0.1248, 0.0723), vec3(0.1878, 0.2232, 0.107), smoothstep(0.35, 0.73, n3)) * (0.88 + 0.18 * n4), wood * 0.82);
+	c = mv_woodland(c, wood);
+	float gaps = smoothstep(0.46, 0.73, n3 * 0.62 + n4 * 0.38 + 0.08 * curv);
+	vec3 humus = mix(vec3(0.185, 0.116, 0.063), vec3(0.324, 0.255, 0.103), n4);
+	c = mix(c, humus, wood * gaps * 0.76);
 	float dist = length(v_wp - cam);
 	float det_k = 1.0 - smoothstep(DET_NEAR, DET_FAR, dist);
 	// ---- settlements (web trSettle): the nearest plaza wins, kind = floor(w), plaza radius = fract(w) * r
@@ -420,6 +424,7 @@ void fragment() {
 		float shade = min(1.0, 0.43 * mv_weather.y + 0.55 * (1.0 - smoothstep(8.0, 24.0, f.b)) + 0.28 * smoothstep(0.42, 0.68, n4));
 		dirt = mix(dirt, tr_trail(xz, f.g, pw_t, px, n3, n2, shade), det_k);
 	}
+	dirt *= mix(vec3(1.06, 1.043, 0.995), vec3(0.905, 0.905, 0.97), wood);
 	vec3 stone = mix(STONE_B, STONE_A, 0.5 + (n3 - 0.5) * 0.6);
 	float moss = 0.0;
 	bool stone_plaza = plaza > 0.002 && set_kind != 1.0 && set_kind != 3.0 && set_kind != 4.0;
@@ -776,7 +781,7 @@ void fragment() {
 			* (1.0 - rock) * (1.0 - smoothstep(0.3, 0.8, bank)) * smoothstep(-0.2, 0.3, h) * (1.0 - smoothstep(90.0, 140.0, dist));
 	}
 	puddle *= 1.0 - snow_cov;
-	c *= mix(vec3(1.0), vec3(0.74, 0.75, 0.79), soak * (1.0 - 0.5 * rock) * (1.0 - snow_cov));
+	c *= mix(vec3(1.0), vec3(0.79, 0.818, 0.86), soak * (1.0 - 0.5 * rock) * (1.0 - snow_cov));
 	c = mix(c, c * vec3(0.34, 0.31, 0.36), puddle);
 	ALBEDO = c;
 	if (dot(ridge_n, ridge_n) > 1e-6) NORMAL = normalize((VIEW_MATRIX * vec4(normalize(v_wn + ridge_n), 0.0)).xyz);
@@ -786,9 +791,13 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));   // web post.js GTAO share (look.gdshaderinc)
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, EMISSION);
+	FOG = vec4(0.0);
+	EMISSION = vec3(0.0);
+#endif
 	METALLIC = 0.0;
 	ALBEDO = mv_surface_out(ALBEDO);
-	EMISSION = mv_surface_out(EMISSION);
 }
 
 void light() {
@@ -812,8 +821,11 @@ void light() {
 		// shadow reads as cool shaded grass rather than a flat green (its albedo has no blue for the sky fill to tint)
 		float shade = (1.0 - lit) * v_lawn;
 		float drift = shade > 0.0 ? texture(look_noise, v_wp.xz * 0.09 + 0.17).g : 0.5;
-		DIFFUSE_LIGHT += mv_ambient_at(nw, lit, 1.0, v_wp, INV_VIEW_MATRIX[3].xyz) * (1.0 - shade * (0.2 - (drift - 0.5) * 0.4)) / PI;
-		SPECULAR_LIGHT += mv_hemi_sky * mv_shadow_tint * (0.08 + 0.07 * drift) * shade / PI;
+		DIFFUSE_LIGHT += mv_ambient_at(nw, lit, 1.0, v_wp, INV_VIEW_MATRIX[3].xyz) * (1.0 - shade * (0.12 - (drift - 0.5) * 0.3)) / PI;
+		SPECULAR_LIGHT += mv_hemi_sky * vec3(0.44, 0.81, 0.68) * (0.026 + 0.046 * drift) * shade / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		vec3 e = LIGHT_COLOR * ATTENUATION * clamp(ndl * 0.75 + 0.25, 0.0, 1.0) / PI;
 		DIFFUSE_LIGHT += e * mv_roll_k(e * ALBEDO, 0.9, 1.6);

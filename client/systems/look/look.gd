@@ -852,7 +852,10 @@ static func grass(field: Texture2D, field_rect: Vector4, q: Dictionary, ground_y
 		var band_lo := 0.0 if i == 0 else maxf(float(used[i - 1][2]) - float(r[1]), 0.0)
 		var hi := minf(float(r[2]), reach) if last else (float(r[2]) + float(used[i + 1][1])) * 0.5
 		var band_hi := 0.0 if last else maxf(float(r[2]) - float(used[i + 1][1]), 0.0)
-		var blades := maxi(4, int(float(r[3]) * dens))
+		# Close the gaps around the camera on the sparse preset. Keep
+		# the outer rings, total range and flower budgets unchanged.
+		var near_density := lerpf(dens, 1.0, 0.32) if dens < 0.7 and i < 2 else dens
+		var blades := maxi(4, int(float(r[3]) * near_density))
 		var patch := grass_patch(cell, blades, int(r[4]), 7 + i * 13, i == 0)
 		var reach_in := maxf(lo - band_lo * 0.5 - cell * 1.5, 0.0)
 		var reach_out := hi + band_hi * 0.5 + cell * 1.5

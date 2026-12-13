@@ -36,8 +36,8 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = v_col;
-	EMISSION = v_col * v_glow;
+	ALBEDO = mv_surface_out(v_col);
+	EMISSION = mv_surface_out(v_col * v_glow);
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 }

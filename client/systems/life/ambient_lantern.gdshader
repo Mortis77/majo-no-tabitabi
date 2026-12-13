@@ -2,6 +2,7 @@
 // (web glow(0xffb45c, 2.1)) that bobs 0.45 m and sways 0.25 m. INSTANCE_CUSTOM.x = phase.
 shader_type spatial;
 render_mode unshaded, cull_back, shadows_disabled;
+#include "res://render/colour_space.gdshaderinc"
 
 uniform float u_time = 0.0;
 uniform vec3 glow_col = vec3(2.1, 0.96, 0.22);
@@ -13,5 +14,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = glow_col;
+	ALBEDO = mv_surface_out(glow_col);
 }

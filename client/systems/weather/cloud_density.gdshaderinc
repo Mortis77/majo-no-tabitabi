@@ -7,6 +7,9 @@ uniform sampler3D cloud3d : filter_linear, repeat_enable;
 uniform vec4 cloud_shape = vec4(0.52, 0.4, 1.0, 0.0);   // threshold, sheet fraction, extinction, billow phase
 
 const float CLOUD_DEPTH = 66.0;
+// Keep cloud colours continuous across the horizon when flying above the deck.
+const vec3 CLEAR_BELLY = vec3(0.193, 0.378, 0.735);
+const vec3 CLEAR_CROWN = vec3(1.66, 1.73, 1.83);
 
 float cloud_density(vec3 p) {
 	float h = (p.y - mv_cloud.y) / CLOUD_DEPTH;

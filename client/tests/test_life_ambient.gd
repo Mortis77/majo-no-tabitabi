@@ -60,6 +60,23 @@ func run(t) -> void:
 	for k in ["pigeons", "cats", "lanterns"]:
 		t.ok(int(A.tris.get(k, 0)) > 10, k + " mesh built (%d tris)" % int(A.tris.get(k, 0)))
 
+	for kind in ["books", "cats", "pigeons"]:
+		var actor = A._group.get_node_or_null(kind)
+		if int(A.counts.get(kind, 0)) > 0:
+			t.ok(actor != null and actor.multimesh.use_colors and actor.multimesh.use_custom_data, "%s has independent colour and motion" % kind)
+	# The headless rendering server does not retain MultiMesh data. Inspect
+	# both rows before upload, including the offset of the second phase.
+	var poses := [Transform3D.IDENTITY, Transform3D(Basis.IDENTITY, Vector3(7, 8, 9))]
+	var motions := [Color(0.125, 0, 0, 0), Color(0.25, 0.5, 0.75, 1)]
+	var packed: PackedFloat32Array = A._instance_buffer(poses, motions, true)
+	t.eq(packed.size(), 40, "two animated, vertex-painted transforms")
+	t.eq(packed.slice(12, 20), PackedFloat32Array([1, 1, 1, 1, 0.125, 0, 0, 0]), "neutral colour before the first phase")
+	t.eq(packed.slice(32, 40), PackedFloat32Array([1, 1, 1, 1, 0.25, 0.5, 0.75, 1]), "motion cannot tint the next actor")
+	t.eq(packed[23], 7.0, "colour does not overwrite the next translation")
+	var fx: PackedFloat32Array = A._instance_buffer(poses, motions, false)
+	t.eq(fx.size(), 32, "smoke still uses compact motion only")
+	t.eq(fx.slice(28, 32), PackedFloat32Array([0.25, 0.5, 0.75, 1]), "smoke phase is intact")
+
 	# near / far: the group within 420 m of (BELL.x - 2, BELL.z - 90), the mist within 2600 m of the BELL box
 	var inside := Vector3(-2160.0, 40.0, -560.0)
 	A.apply_view(inside, 1.0, 0.0, 0.0)

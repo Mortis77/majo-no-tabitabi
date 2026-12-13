@@ -2,6 +2,7 @@
 // Hand-local geometry, driven only by the actual reveal, including reversals.
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+#include "res://render/colour_space.gdshaderinc"
 #include "res://render/local.gdshaderinc"
 MV_LOCAL float unfold = 0.0;
 varying vec4 tint;
@@ -32,6 +33,6 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = tint.rgb;
+	ALBEDO = mv_surface_out(tint.rgb);
 	ALPHA = tint.a;
 }

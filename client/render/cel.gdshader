@@ -24,6 +24,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 #include "res://render/cel_paint.gdshaderinc"
 
 uniform vec4 albedo : source_color = vec4(1.0);
@@ -82,7 +83,7 @@ const float CREASE = 0.62;        // the baked occlusion under which a crease ta
 const float SHADE_K = 0.4;        // the key on the shade side (x the sun): cloth's shade keeps ~3/4 of its lit value
 const float SHADE_DARK = 0.58;    // dark cloth's (the tone curve's toe would sink its shade)
 const float SHADE_SKIN = 0.34;    // skin's (its warm ramp reads lighter)
-const float CAST_K = 0.6;         // ... under a cast shadow (a figure in the shade stays readable)
+const float CAST_K = 0.72;         // ... under a cast shadow (a figure in the shade stays readable)
 const vec3 SKIN_RAMP = vec3(1.0, 0.8, 0.82);   // the skin's shade turns warm peach-pink
 const vec3 CLOTH_RAMP = vec3(0.8, 0.82, 1.0);  // cloth turns cool lavender-blue (with its own shade hue)
 bool body_part() { return kind == 0 || kind == 1; }
@@ -185,6 +186,12 @@ void fragment() {
 		c.rgb *= mix(vec3(1.0), vec3(1.14, 0.84, 0.89), cheek * (0.9 + line));
 		c.rgb *= mix(vec3(1.0), vec3(1.03, 0.88, 0.90), rose);
 		c.rgb *= mix(vec3(1.0), vec3(1.09, 1.12, 1.155), front);
+		// In head space the reflected warmth stays below the eyes as she
+		// turns. Keep a little depth under the fringe even in flat light.
+		float fringe = smoothstep(-0.027, 0.006, v_obj.y);
+		float chin = 1.0 - smoothstep(-0.102, -0.067, v_obj.y);
+		c.rgb *= mix(vec3(1.0), vec3(0.86, 0.774, 0.86), front * fringe);
+		c.rgb *= mix(vec3(1.0), vec3(1.018, 0.926, 0.877), front * chin);
 	} else if (kind == 5 && head_rigid && v_obj.z > 0.026 && v_obj.y < -0.051) {
 		// Mouth line follows the dialogue shape keys.
 		c.rgb *= vec3(0.75, 0.49, 0.58);
@@ -225,7 +232,7 @@ void fragment() {
 			float glint = 1.0 - smoothstep(0.054 - aa, 0.054 + aa, length(iris - vec2(-0.23, 0.16)));
 			float detail = 1.0 - smoothstep(2.6, 6.5, length(VERTEX));
 			e += (vec3(0.09, 0.26, 0.39) * arc * smoothstep(0.08, 0.34, iris.y)
-				+ vec3(0.88, 0.96, 1.0) * glint) * detail * (1.0 - 0.62 * mv_sky.x);
+				+ vec3(1.15, 1.29, 1.41) * glint) * detail * (1.0 - 0.62 * mv_sky.x);
 		}
 		if (cel_q.w <= 0.16) e += vec3(0.145, 0.164, 0.19) * c.rgb * (1.0 - 0.71 * mv_sky.x);
 		if (cel_q.w > 0.3) e += c.rgb * (0.55 + 0.12 * sin(TIME * 3.1 + v_obj.x * 40.0));
@@ -236,8 +243,12 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, EMISSION);
+	FOG = vec4(0.0);
+	EMISSION = vec3(0.0);
+#endif
 	ALBEDO = mv_surface_out(ALBEDO);
-	EMISSION = mv_surface_out(EMISSION);
 }
 
 // FRAG_POST factors on one light's direct (d) and the ambient (i): back face of single-layer cloth, the garment hem
@@ -310,7 +321,7 @@ void light() {
 			// her face: the painted key mask instead of the mesh's normals; the cut and the cast shade soft and warm
 			float visible = smoothstep(0.13, 0.84, shadow);
 			vec3 p3 = mix(vec3(0.43, 0.30, 0.29), vec3(0.85, 0.83, 0.82), v_paint) + vec3(0.22, 0.20, 0.18) * edge_l;
-			plane = mix(vec3(0.43, 0.345, 0.36), p3, visible);
+			plane = mix(vec3(0.53, 0.421, 0.421), p3, visible);
 			key = v_paint * visible;
 		} else {
 			// the weave / grain breaks the terminator a little (cloth reads as cloth where the light turns); round 19:
@@ -422,7 +433,7 @@ void light() {
 			// shadow edge under the brim without switching the face to an unlit material.
 			float front = smoothstep(0.008, 0.057, v_obj.z);
 			ind *= mix(vec3(1.02, 0.90, 1.00), vec3(1.17, 1.19, 1.22), v_paint);
-			ind += a * front * vec3(0.165, 0.168, 0.18) * (1.0 - 0.7 * key) * (0.32 + 0.68 * day_k);
+			ind += a * front * vec3(0.22, 0.207, 0.209) * (1.0 - 0.77 * key) * (0.32 + 0.68 * day_k);
 		}
 		if (kind == 0 && cloth) {
 			// Wardrobe silk takes a broad turning plane. The bright hem stays distinct
@@ -476,7 +487,39 @@ void light() {
 				direct += vec3(1.0, 0.91, 0.78) * Lc * 0.12 * rim * (0.28 + 0.72 * shadow);
 			}
 		}
+		// A broad sky reflection keeps the figure readable beneath a hat or
+		// a roof. Model the face, silver strands and dyed folds separately.
+		// This is incident light: it recedes with night and the eclipse.
+		float open_sky = (1.0 - max(mv_sky.x, mv_sky.w)) * (0.78 + 0.22 * mv_sky.z);
+		float shade = 1.0 - 0.83 * key;
+		float fill = open_sky * shade * (0.54 + 0.46 * sky_k);
+		if (skin) {
+			float front = kind == 2 ? smoothstep(0.0, 0.06, v_obj.z) : 0.0;
+			vec3 cheek = mix(vec3(1.0, 0.753, 0.695), vec3(1.0, 0.909, 0.867), sky_k);
+			ind += a * cheek * fill * (0.26 + 0.19 * front) * (0.74 + 0.26 * v_crease);
+			if (kind == 2) {
+				float turn = (1.0 - v_paint) * shade * open_sky;
+				ind *= mix(vec3(1.0), vec3(0.94, 0.836, 0.91), turn);
+			}
+		} else if (kind == 3) {
+			float silver = smoothstep(0.16, 0.62, cel_lum(a));
+			float sweep = smoothstep(0.07, 0.5, nw.y + 0.13 * v_hn);
+			vec3 pearl = mix(vec3(0.78, 0.854, 1.074), vec3(1.12, 1.04, 0.97), sweep);
+			ind += a * pearl * fill * (0.11 + 0.46 * silver);
+			ind += pearl * open_sky * silver * (0.052 + 0.10 * sweep) * smoothstep(0.4, 0.8, graze);
+		} else if (kind == 0 && (cloth || cel_g.z > 0.5)) {
+			float fold = clamp(v_crease * (1.0 - 0.92 * v_fold), 0.0, 1.0);
+			float dark_dye = 1.0 - smoothstep(0.038, 0.29, cel_lum(a));
+			vec3 skylight = mix(vec3(0.85, 0.86, 1.15), vec3(1.04, 0.96, 1.11), sky_k);
+			ind += a * skylight * fill * (0.105 + 0.28 * dark_dye) * mix(0.38, 1.0, fold);
+			// A narrow satin rim, tinted by the dye and broken by the pleats.
+			vec3 silk = mix(hue, vec3(0.69, 0.82, 1.0), 0.33);
+			ind += silk * fill * fold * dark_dye * (0.014 + 0.103 * smoothstep(0.39, 0.87, graze));
+		}
 		SPECULAR_LIGHT += direct + ind;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		// ---- lamps and other local lights: RE_Direct_Toon --------------------------------------------------------
 		vec3 Lc = LIGHT_COLOR * ATTENUATION;

@@ -3,6 +3,7 @@
 // not discs. Per instance: origin = position, the basis' diagonal = (size m, alpha, seed), custom = (velocity, stretch s).
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+#include "res://render/colour_space.gdshaderinc"
 
 uniform vec3 cam_vel = vec3(0.0);                       // the camera's own velocity (m/s)
 uniform vec3 top_col = vec3(0.95, 0.97, 0.98);           // web DAY_TOP (linear)
@@ -34,6 +35,6 @@ void fragment() {
 	float lobes = 0.80 + 0.11 * sin(a * 3.0 + v_seed * 40.0) + 0.09 * sin(a * 5.0 - v_seed * 70.0);
 	float al = (1.0 - smoothstep(lobes * 0.42, lobes, r)) * v_alpha;
 	if (al < 0.008) discard;
-	ALBEDO = mix(low_col, top_col, 0.5 + 0.5 * v_uv.y);
+	ALBEDO = mv_surface_out(mix(low_col, top_col, 0.5 + 0.5 * v_uv.y));
 	ALPHA = al;
 }

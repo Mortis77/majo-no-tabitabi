@@ -17,6 +17,9 @@ Files: `systems/life/ambient.gd` (the life module: spots, tiers, meshes, per-fra
   tier from `life.tier`.
 - Each kind is one `MultiMeshInstance3D` (one draw) under `life.root/ambient/city-ambient`. The mist is a sibling
   node because its visibility test is separate. Instances are written once, as one buffer, when the module builds.
+- `_instance_buffer` packs twelve transform floats, an explicit white RGBA multiplier for the painted
+  bodies, then four optional animation floats. This keeps the paint on the cats, pigeons and book carts
+  independent of their phase on WebGL. The tests inspect the packed rows before the renderer reads them.
 - All motion runs in the shaders from one time value, `u_time`. It is the module's own clock and wraps at 3600 s, like
   the web `uTime`. Every per-instance value (phase, coat colour, mist size / seed / speed) is in `INSTANCE_CUSTOM`.
 - Per frame the CPU sets a few uniforms and two visibility flags. It does not allocate, touch instances or walk the

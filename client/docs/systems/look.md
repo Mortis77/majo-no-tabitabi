@@ -4,6 +4,37 @@ Round 1 ports the web edition's (2.1.0) soft painterly cel look to Godot 4.7 For
 sources named in each file's header: `celmat.js`, `veilhook.js`, `atmo.js`, `world/sky.js`, `skydome.js`,
 `cloudVolume.js`, `cloud-field.js`, `post.js`, `flora/grass.js`, `water/glsl.js`, `journey-weather.js`, `veil.js`.
 
+## Colour in the shared Godot client
+
+Both current builds use this project. References to web 2.1 below describe the earlier three.js source.
+Compare the same weather, camera, quality and look. The default WebGL preset is low and the desktop default
+is high. Saved desktop quality is applied before the sky and terrain are constructed. A settings change
+updates the active look immediately. A capture's explicit `--look` takes precedence.
+
+- Keep palette calculations, vertex paint and custom lighting in linear light. For colour textures and
+  `source_color` inputs use `mv_colour_sample` or `mv_linear_input` from `render/colour_space.gdshaderinc`.
+  Preserve masks, alpha, normal data and linear vertex paint. Apply `mv_surface_out` at the boundary where
+  Compatibility expects sRGB for the sky, albedo and directly written emission. Forward+ keeps these values linear.
+- On Compatibility, the shadowed directional light can be an additive pass. The engine converts this pass
+  and the base pass to sRGB separately. Materials with a custom key light use `render/key_light.gdshaderinc`
+  to carry linear emission, in-scattered light and transmittance from `fragment()` to `light()`. Composite
+  them once on the directional light, including at night. This preserves the silhouettes of distant
+  islands and the colours in a bright reflection. The transparent cloud veil approximates the difference
+  of encoded colours over a distance-dependent background to keep the beams from washing out the sky.
+- The Compatibility viewport stores 40% of scene exposure to keep the blue cloud undersides and bright crowns
+  distinct. `scene_gain()` restores that scale in the AgX exposure. The screen sample is decoded first.
+  The HDR view uses unity for both factors. UI composition follows the grade. WebGL limits still apply to
+  highlight range, shadow filtering, ambient occlusion, bloom and water reflections.
+- Sun, dusk and night use separate keys. Wet weather cools the fill. Keep the warm indirect light on faces,
+  grazing highlights on silver hair and folded cloth, and the light under an arcade responsive to the sky.
+  `mv_meadow` and `mv_woodland` tie the land under the blades to their roots. Low quality fills the first two
+  grass rings at 0.66 density, retaining its original outer range. The sky and its low cloud deck share
+  pigment constants in `systems/weather/cloud_density.gdshaderinc`.
+- For a visual regression pass, compare the rainy apiary at (-1697, -184), the inn at (-2203, -502),
+  the clear meadow at (-455, 230) and the water at (2440, -305). Check the same face and clothing in a
+  shaded street and on a sunny day. Moving grass, clouds, NPCs and rain can differ between captures.
+  Run the sky, look, water, weather, botany, life_ambient, save and ui suites.
+
 ## How it fits together
 
 - **Lighting lives in the shaders.** The environment's ambient light is black and its reflections are off. Every
