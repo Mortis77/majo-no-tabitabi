@@ -3,7 +3,7 @@
 <p align="center">Free fan game · <a href="docs/guide/README.en.md">Field guide</a> · <a href="README.md">简体中文</a></p>
 
 <p align="center">
-  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">Play online</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.2.0-atelier.1/majo-windows.zip">Windows</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.2.0-atelier.1/majo-macos.zip">macOS</a>
+  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">Play online</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-windows.zip">Windows</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.0-atelier.1/majo-macos.zip">macOS</a>
 </p>
 
 <p align="center">
@@ -46,14 +46,16 @@ This third-person adventure has Simplified Chinese menus and dialogue. Play with
 
 Choose **踏上旅途** to start. Walk up to the desk in your room and press <kbd>E</kbd> to open the travelogue. Once you learn to ride, press <kbd>F</kbd> to call your broom. Use Space to rise, <kbd>C</kbd> to descend and hold <kbd>Shift</kbd> to boost. Lost your way? Open your journal with <kbd>J</kbd> or your map with <kbd>M</kbd>.
 
-[Controls and tips](docs/guide/README.en.md) · [Choose an edition](https://weikezhang.cn/majo-no-tabitabi/) · [Release notes and checksums](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.2.0-atelier.1)
+When the wind sets you down at the foot of a mountain, look for a mailbox with a red flag. Carry its letter to the summit and ring the bell to unlock flight in that region.
+
+[Controls and tips](docs/guide/README.en.md) · [Choose an edition](https://weikezhang.cn/majo-no-tabitabi/) · [Release notes and checksums](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.3.0-atelier.1)
 
 The browser and desktop editions share the same story and mechanics. **Each keeps its own local save.** The footage above comes from the desktop game. The browser starts on low settings with some differences in shadows and post-processing.
 
 <details>
 <summary>Loading, installation and existing saves</summary>
 
-- **Browser** play requires WebGL 2. The first visit transfers about 478 MiB. Use Wi-Fi if possible. The loader can reuse verified files after a disconnection. Return with the same browser and site address to keep your save. On a touchscreen, turn the device sideways.
+- **Browser** play requires WebGL 2. The first visit transfers about 479 MiB. Use Wi-Fi if possible. The loader can reuse verified files after a disconnection. Return with the same browser and site address to keep your save. On a touchscreen, turn the device sideways.
 - **Windows** users should extract the whole archive and run the top-level `majo-client.exe`. The program is unsigned.
 - **macOS** users can open `Majo.app` on Apple silicon or Intel. The app has a local signature and hasn’t been notarised. If your system blocks the desktop game, you can play in your browser.
 
