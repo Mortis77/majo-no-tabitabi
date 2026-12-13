@@ -647,6 +647,8 @@ void fragment() {
 		EMISSION = dv;
 		ALPHA = 1.0;
 	}
+	ALBEDO = mv_surface_out(ALBEDO);
+	EMISSION = mv_surface_out(EMISSION);
 }
 
 void light() {

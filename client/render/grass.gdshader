@@ -746,11 +746,12 @@ void fragment() {
 		ALBEDO *= 1.0 + (0.122 * rib + 0.087 * edge - 0.037) * f;
 	}
 	if (flowers)
-		EMISSION = v_glow;   // the night petals' moonlit glow (web vGGlow)
+		EMISSION = mv_surface_out(v_glow);   // the night petals' moonlit glow (web vGGlow)
 	ROUGHNESS = 1.0;
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));   // web post.js GTAO share (look.gdshaderinc)
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
 	METALLIC = 0.0;
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {

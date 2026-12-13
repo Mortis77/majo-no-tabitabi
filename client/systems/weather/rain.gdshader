@@ -57,11 +57,11 @@ void fragment() {
 	float core = 1.0 - abs(v_x);
 	// the streaks catch the light of the hour (unlit on the web, where the tone map dims them at night)
 	float light = clamp(mv_lum(mv_hemi_sky) * 0.9 + mv_lum(mv_sun_col) / 3.45 * 0.3, 0.06, 1.0);
-	ALBEDO = u_color * light;
+	ALBEDO = mv_surface_out(u_color * light);
 	ALPHA = v_a * 0.75 * core;
 	if (u_snow > 0.5) {
 		// a soft round flake, white in the light of the hour
-		ALBEDO = vec3(0.95, 0.97, 1.0) * clamp(light * 1.25, 0.08, 1.0);
+		ALBEDO = mv_surface_out(vec3(0.95, 0.97, 1.0) * clamp(light * 1.25, 0.08, 1.0));
 		ALPHA = v_a * 1.4 * (1.0 - smoothstep(0.35, 1.0, length(vec2(v_x, v_y))));
 	}
 }

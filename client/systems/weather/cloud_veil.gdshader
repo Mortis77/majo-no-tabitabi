@@ -247,6 +247,6 @@ void fragment() {
 		float phase = 0.14 + 0.86 * pow(max(dot(dir, mv_sun_dir), 0.0), 2.4);
 		beams = shaft_col * shaft_k * min(0.85, energy * 0.014 * phase) * smoothstep(1.0, 10.0, min(st, 820.0));
 	}
-	ALBEDO = cloud.rgb + beams * (1.0 - cloud.a);
+	ALBEDO = mv_surface_out(cloud.rgb + beams * (1.0 - cloud.a));
 	ALPHA = cloud.a;
 }

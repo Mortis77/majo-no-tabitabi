@@ -13,6 +13,27 @@ func run(t) -> void:
 	var sky = g.sys("sky")
 	var S = sky.get_script()
 
+	# The settings panel and restored preferences use the same path.
+	var initial_look: String = sky.look_name
+	var override = g.params.get("look")
+	g.params.erase("look")
+	var prefs: Dictionary = g.sys("save").settings.duplicate(true)
+	prefs["look"] = "vivid"
+	g.emit("settings:changed", prefs)
+	t.eq(sky.look_name, "vivid", "the colour option reaches the active viewport")
+	prefs["look"] = "unknown"
+	g.emit("settings:changed", prefs)
+	t.eq(sky.look_name, "soft", "invalid stored colour options stay safe")
+	g.params["look"] = "vivid"
+	g.emit("settings:changed", prefs)
+	t.eq(sky.look_name, "vivid", "capture look overrides the saved look")
+	if override == null:
+		g.params.erase("look")
+	else:
+		g.params["look"] = override
+	g.emit("settings:changed", g.sys("save").settings)
+	sky.set_look(initial_look)
+
 	t.eq(S.cloud_v(0.8), 0.0, "cloud palette: noon sun is the sunlit key")
 	t.ok(absf(S.cloud_v(S.CLOUD_V_SUN[1]) - 0.38) < 0.001, "cloud palette: golden hour is the early dusk key")
 	t.eq(S.cloud_v(0.21), 0.0, "cloud palette: the afternoon sun (17 h) still lights white clouds (r19)")

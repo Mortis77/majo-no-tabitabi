@@ -415,7 +415,7 @@ void fragment() {
 	float pw_t = path_width + 0.7 * in_set;
 	float verge = (n3 - 0.5) * 0.47 + (n2 - 0.5) * 0.28;
 	float path = 1.0 - smoothstep(pw_t * 0.64, pw_t + 0.5 * n2, f.g - verge * (1.0 - pave));
-	vec3 dirt = dirt_col * (0.9 + 0.2 * n2);
+	vec3 dirt = mv_linear_input(dirt_col) * (0.9 + 0.2 * n2);
 	if (path > 0.001 && det_k > 0.0 && pave < 0.999) {
 		float shade = min(1.0, 0.43 * mv_weather.y + 0.55 * (1.0 - smoothstep(8.0, 24.0, f.b)) + 0.28 * smoothstep(0.42, 0.68, n4));
 		dirt = mix(dirt, tr_trail(xz, f.g, pw_t, px, n3, n2, shade), det_k);
@@ -508,7 +508,7 @@ void fragment() {
 	c = mix(c, mix(GRAVEL_B, GRAVEL_A, n3) * (0.92 + 0.16 * n4), gbank);
 	float sand_l = 0.9 + n2 * 1.8;
 	float sea_bank = (1.0 - smoothstep(sand_l, sand_l + 1.1, h)) * smoothstep(30.0, 60.0, f.b);
-	c = mix(c, sand_col * (0.92 + 0.12 * n2), clamp(sea_bank, 0.0, 1.0));
+	c = mix(c, mv_linear_input(sand_col) * (0.92 + 0.12 * n2), clamp(sea_bank, 0.0, 1.0));
 	float bank = clamp(sea_bank + gbank, 0.0, 1.0);
 	// wet sand / damp ground at the water line and along walls (a plaza has its own damp foot of the wall)
 	float wet = (1.0 - smoothstep(0.0, 0.5, h)) + f.a * 0.5 * (1.0 - plaza);
@@ -585,8 +585,8 @@ void fragment() {
 		float talus = scr * (1.0 - smoothstep(0.26, 0.38, slope));
 		lip *= 1.0 - talus;
 		under *= 1.0 - talus;
-		vec3 rc = mix(rock_dark, rock_col, 0.35 + 0.65 * smoothstep(0.15, 0.85, 0.55 * zA.r + 0.25 * bh + 0.2 * jt.z));
-		vec3 grav = rock_col * mix(0.74, 1.04, smoothstep(0.44, 0.56, zB.r * 0.55 + zS.r * 0.45));
+		vec3 rc = mix(mv_linear_input(rock_dark), mv_linear_input(rock_col), 0.35 + 0.65 * smoothstep(0.15, 0.85, 0.55 * zA.r + 0.25 * bh + 0.2 * jt.z));
+		vec3 grav = mv_linear_input(rock_col) * mix(0.74, 1.04, smoothstep(0.44, 0.56, zB.r * 0.55 + zS.r * 0.45));
 		grav *= mix(vec3(1.04, 1.0, 0.94), vec3(0.95, 0.98, 1.04), smoothstep(0.4, 0.6, zA.b));
 		rc = mix(rc, grav, talus);
 		rc *= mix(vec3(1.06, 1.0, 0.91), vec3(0.94, 0.98, 1.05), smoothstep(0.38, 0.62, zA.b)) * (0.95 + 0.1 * bh);
@@ -787,6 +787,8 @@ void fragment() {
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));   // web post.js GTAO share (look.gdshaderinc)
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
 	METALLIC = 0.0;
+	ALBEDO = mv_surface_out(ALBEDO);
+	EMISSION = mv_surface_out(EMISSION);
 }
 
 void light() {

@@ -55,7 +55,7 @@ vec3 hsl2rgb(vec3 h) {
 void fragment() {
 	// the web samples a 64 px copy of the map per vertex: a coarse mip keeps the ink free of texel noise
 	float lod = max(0.0, log2(float(textureSize(albedo_tex, 0).y) / 64.0));
-	vec4 c = albedo * textureLod(albedo_tex, UV, lod);
+	vec4 c = mv_colour_sample(albedo) * mv_colour_sample(textureLod(albedo_tex, UV, lod));
 	if (alpha_scissor > 0.0) { ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = alpha_scissor; }
 	// inkOf works on sRGB values in the web (Color.getHSL): convert, darken, back to linear
 	vec3 s = pow(max(c.rgb, vec3(0.0)), vec3(1.0 / 2.2));
@@ -69,6 +69,7 @@ void fragment() {
 	}
 	ALBEDO = pow(hsl2rgb(hsl), vec3(2.2));
 	ROUGHNESS = 1.0;
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {

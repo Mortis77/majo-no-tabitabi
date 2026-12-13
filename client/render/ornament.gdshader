@@ -105,6 +105,8 @@ void fragment() {
 	EMISSION = pigment * lit_glass;
 	ROUGHNESS = 0.83;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+	ALBEDO = mv_surface_out(ALBEDO);
+	EMISSION = mv_surface_out(EMISSION);
 }
 
 void light() {

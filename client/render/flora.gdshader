@@ -127,7 +127,7 @@ void fragment() {
 	v_back = solid && !FRONT_FACING ? 1.0 : 0.0;
 	if (v_back > 0.5) NORMAL = -NORMAL;
 	if (mv_near_cut(VERTEX, FRAGCOORD.xy, mv_near.y)) discard;   // the follow camera's near fade (look.gdshaderinc)
-	vec4 c = albedo;
+	vec4 c = mv_colour_sample(albedo);
 	if (tex_mode > 0) {
 		// the birch bark (tex_mode 2: web specimenTrees.js barkPart, mat.tex) is a FLORA_TEX read like the atlas (R shade,
 		// G tint mask = 1: the part's colour x (0.25 + R)), from its own repeating map
@@ -137,7 +137,7 @@ void fragment() {
 		c.rgb *= mv_flora_albedo(1, tx, vc, use_vertex_color ? v_col2 : col2, painted);
 		c.a *= tx.a;
 	} else {
-		c *= texture(albedo_tex, UV);
+		c *= mv_colour_sample(texture(albedo_tex, UV));
 		if (use_vertex_color) c.rgb *= v_col;   // three vertexColors: rgb only (the bake's instance colours carry alpha 0)
 	}
 	v_det_h = 0.5;
@@ -194,6 +194,7 @@ void fragment() {
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));   // web post.js GTAO share (look.gdshaderinc)
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
 	METALLIC = 0.0;
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {

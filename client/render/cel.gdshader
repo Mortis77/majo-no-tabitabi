@@ -130,7 +130,7 @@ vec3 shade_col(vec3 a) {
 
 void fragment() {
 	if (mv_near_cut(VERTEX, FRAGCOORD.xy, mv_near.w)) discard;   // the follow camera's near fade (look.gdshaderinc)
-	vec4 c = albedo * texture(albedo_tex, UV);
+	vec4 c = mv_colour_sample(albedo) * mv_colour_sample(texture(albedo_tex, UV));
 	if (use_vertex_color) c *= COLOR;
 	bool garment = cel_g.z > 0.5;
 	v_grain = 0.0;
@@ -154,7 +154,7 @@ void fragment() {
 		float mc = max(max(cc.r, cc.g), cc.b);
 		if (has_tex) {
 			// painted folds -> light: darker than the blurred surroundings in the same hue = a pleat valley
-			vec3 bl = textureLod(albedo_tex, UV, 4.5).rgb * albedo.rgb;
+			vec3 bl = mv_linear_input(textureLod(albedo_tex, UV, 4.5).rgb) * mv_linear_input(albedo.rgb);
 			float lc = cel_lum(cc), lb = cel_lum(bl);
 			float mb = max(max(bl.r, bl.g), bl.b);
 			if (lb > 0.01 && mc > 1e-3 && mb > 1e-3) {
@@ -213,7 +213,7 @@ void fragment() {
 		float whorl;
 		v_lift = silver_hair_lift(UV, v_obj, dot(NORMAL, kv), 1.0 - smoothstep(0.12, 0.55, mv_sky.x), c.rgb, whorl);
 	}
-	vec3 e = emission_col * emission_k;
+	vec3 e = mv_linear_input(emission_col) * emission_k;
 	if (kind == 4) {
 		// eyes stay bright and glossy: a little self light; highlights twinkle softly (never go dark)
 		e += c.rgb * cel_q.w;
@@ -236,6 +236,8 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+	ALBEDO = mv_surface_out(ALBEDO);
+	EMISSION = mv_surface_out(EMISSION);
 }
 
 // FRAG_POST factors on one light's direct (d) and the ambient (i): back face of single-layer cloth, the garment hem

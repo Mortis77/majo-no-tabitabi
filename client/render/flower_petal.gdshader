@@ -41,7 +41,7 @@ void fragment() {
 	if (mv_near_cut(VERTEX, FRAGCOORD.xy, mv_near.y)) discard;   // the follow camera's near fade (look.gdshaderinc)
 	vec2 uv = vec2(v_tile + clamp(UV.x, 0.0, 1.0) * 0.25, UV.y);
 	vec4 t = texture(petal_tex, uv);
-	ALBEDO = t.rgb * COLOR.rgb;
+	ALBEDO = mv_linear_input(t.rgb) * COLOR.rgb;
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ALPHA_ANTIALIASING_EDGE = 0.3;
@@ -51,4 +51,5 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+	ALBEDO = mv_surface_out(ALBEDO);
 }

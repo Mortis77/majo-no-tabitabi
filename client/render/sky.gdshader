@@ -209,7 +209,7 @@ void sky() {
 	vec3 d = normalize(EYEDIR);
 	float el = d.y;
 	if (AT_CUBEMAP_PASS) {
-		COLOR = sky_base(d);
+		COLOR = mv_surface_out(sky_base(d));
 #if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 	} else if (AT_HALF_RES_PASS) {
 		vec4 layer = atmosphere(POSITION, d);
@@ -247,6 +247,6 @@ void sky() {
 			float s = stars(d, 220.0, 0.16, mv_look.w) + stars(d, 520.0, 0.1, mv_look.w) * 0.6;
 			col += vec3(0.85, 0.9, 1.0) * s * nightK * (1.0 - cloud) * 1.6;
 		}
-		COLOR = col + flash;
+		COLOR = mv_surface_out(col + flash);
 	}
 }

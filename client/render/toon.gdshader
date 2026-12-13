@@ -117,7 +117,7 @@ void vertex() {
 
 void fragment() {
 	if (mv_near_cut(VERTEX, FRAGCOORD.xy, mv_near.z)) discard;   // the follow camera's near fade (look.gdshaderinc)
-	vec4 c = albedo * texture(albedo_tex, UV);
+	vec4 c = mv_colour_sample(albedo) * mv_colour_sample(texture(albedo_tex, UV));
 	if (use_vertex_color) c *= COLOR;
 	if (field_paint) {
 		vec4 fc = field_colour(v_wp.xz);
@@ -236,11 +236,13 @@ void fragment() {
 	}
 	ALBEDO = c.rgb;
 	if (alpha_scissor > 0.0) { ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = alpha_scissor; }
-	EMISSION = emission_col * emission_k + glass_refl * v_glass;
+	EMISSION = mv_linear_input(emission_col) * emission_k + glass_refl * v_glass;
 	ROUGHNESS = 1.0;
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));   // web post.js GTAO share (look.gdshaderinc)
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
 	METALLIC = 0.0;
+	ALBEDO = mv_surface_out(ALBEDO);
+	EMISSION = mv_surface_out(EMISSION);
 }
 
 void light() {

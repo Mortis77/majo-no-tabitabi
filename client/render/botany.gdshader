@@ -130,6 +130,7 @@ void fragment() {
 	ROUGHNESS = 0.96;
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {

@@ -60,6 +60,10 @@ func setup() -> void:
 		_web.configure(settings, quality_stored)
 	elif preload("res://systems/save/handheld.gd").enabled():
 		preload("res://systems/save/handheld.gd").configure(settings, quality_stored)
+	elif quality_stored:
+		# Save is first in systems.json. The initial selection precedes loading
+		# its settings, so resolve the desktop preference before sky and world.
+		G.quality = G._pick_quality()
 	state = default_state()
 	G.on("save:collect", _collect_player)
 	flow = Flow.new(self)

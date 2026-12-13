@@ -80,6 +80,7 @@ void fragment() {
 	ALBEDO = pigment;
 	ROUGHNESS = 1.0;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {

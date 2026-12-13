@@ -183,8 +183,9 @@ func setup() -> void:
 	if h != "":
 		_hold_h = float(h)
 		set_hour(_hold_h)
-	if G.params.has("look"):
-		look_name = str(G.params["look"]) if LOOKS.has(str(G.params["look"])) else "soft"
+	var save = G.sys("save")
+	_apply_look(save.settings if save != null else {})
+	G.on("settings:changed", _apply_look)
 	_build()
 	apply_quality(G.quality)
 	_update(0.0)
@@ -278,7 +279,7 @@ func _build_view() -> void:
 	view = SubViewport.new()
 	view.name = "LookView"
 	view.world_3d = root_vp.find_world_3d()
-	view.use_hdr_2d = true
+	view.use_hdr_2d = RenderingServer.get_current_rendering_method() != "gl_compatibility"
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	if G.quality.get("mobile", false):
 		G.mode_changed.connect(_mobile_view)
@@ -402,7 +403,9 @@ func apply_quality(q: Dictionary) -> void:
 	env.volumetric_fog_anisotropy = 0.7
 	env.volumetric_fog_length = 96.0
 	env.volumetric_fog_ambient_inject = 0.0
-	env.glow_enabled = bool(q.get("bloom", true))
+	# GLES bloom thresholds operate on the bounded display buffer. They made
+	# bright book covers and windows bloom like light sources in the rain.
+	env.glow_enabled = bool(q.get("bloom", true)) and RenderingServer.get_current_rendering_method() != "gl_compatibility"
 	post_mat.set_shader_parameter("sharp", float(q.get("sharpen", 0.0)))
 	sun.shadow_enabled = int(q.get("shadow_size", 2048)) > 0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if int(q.get("shadow_splits", 4)) >= 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -461,6 +464,10 @@ func flash(color = Color.WHITE, dur := 0.5) -> void:
 	_flash_col = color if color is Color else Color(str(color))
 	_flash_dur = maxf(0.05, dur)
 	_flash_t = _flash_dur
+
+
+func _apply_look(settings: Dictionary) -> void:
+	set_look(str(G.params.get("look", settings.get("look", "soft"))))
 
 
 func set_look(name: String) -> void:

@@ -6,6 +6,8 @@
 // are already multiplied by the hemisphere intensity. The DirectionalLight3D (the key) carries the same colour with
 // energy = intensity / PI, so LIGHT_COLOR in light() equals three's directLight.color.
 
+#include "res://render/colour_space.gdshaderinc"
+
 global uniform vec3 mv_sun_dir;      // direction TO the sun disc (world, unit): sky, glints, cloud-shadow projection
 global uniform vec3 mv_sun_col;      // sun colour x intensity at the camera (0 at night)
 global uniform vec3 mv_hemi_sky;     // sky side of the ambient hemisphere (x hemisphere intensity)
