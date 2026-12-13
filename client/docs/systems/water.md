@@ -5,6 +5,14 @@ The water's look (waves, colour, foam, glints, caustics, refraction) and the qua
 where the water's sky comes from, and the rivers' flow layer. Web sources: `src/world/water.js`,
 `src/world/water/{reflect,glsl,maps}.js`, `src/render/skydome.js` (waterEnvironment).
 
+## Exposure of the reflected views
+
+The sky probe and rider camera inherit the exposure of the main sky. Water restores scene light with
+`w_view_light` before combining the reflected sky, refracted bed and rider with the wave shading.
+The rider tile stores premultiplied colours. Compatibility removes alpha before decoding the colour
+and reapplies it to keep a soft silhouette. These conversions leave Forward+ samples unchanged.
+WebGL uses the sky probe and rider tile without a full landscape mirror.
+
 ## Files
 
 | file | what |

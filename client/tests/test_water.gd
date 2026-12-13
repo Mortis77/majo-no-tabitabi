@@ -79,6 +79,10 @@ func run(t) -> void:
 	t.ok(water.mirror.vp.world_3d == sky.view.world_3d, "the mirror shares the world")
 	t.ok(water.mirror.env != null and not water.mirror.env.glow_enabled and not water.mirror.env.ssao_enabled, "the mirror's air has no glow / SSAO")
 	t.ok(water.mirror.env.fog_height_density >= 100.0, "the clip fog is on")
+	var gain := float(water.mat.get_shader_parameter("scene_gain"))
+	t.ok(is_equal_approx(gain * sky.env.tonemap_exposure, 1.0), "the refracted bed recovers the scene exposure")
+	t.ok(is_equal_approx(gain * water.sky_probe.env.tonemap_exposure, 1.0), "reflected clouds retain their brightness")
+	t.ok(is_equal_approx(gain * water.mirror.env.tonemap_exposure, 1.0), "the reflected rider keeps her exposure")
 
 	# the reflected pose: position mirrored across the plane, forward and up mirrored
 	var mr = water.mirror

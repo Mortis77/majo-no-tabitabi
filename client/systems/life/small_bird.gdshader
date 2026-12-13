@@ -44,7 +44,7 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = v_col;
+	ALBEDO = mv_surface_out(v_col);
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 }

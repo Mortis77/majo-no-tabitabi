@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 #include "res://render/botanical_lod.gdshaderinc"
 
 #include "res://render/meadow.gdshaderinc"
@@ -130,6 +131,11 @@ void fragment() {
 	ROUGHNESS = 0.96;
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, vec3(0.0));
+	FOG = vec4(0.0);
+#endif
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {
@@ -144,6 +150,9 @@ void light() {
 		vec3 ambient = mv_ambient_at((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz, wrap * sh, 1.0, wp, INV_VIEW_MATRIX[3].xyz);
 		DIFFUSE_LIGHT += (LIGHT_COLOR * (planes * sh + glow) + ambient) / PI;
 		SPECULAR_LIGHT += LIGHT_COLOR * (rim * rim * rim * soft * (0.041 + 0.22 * back) * sh) * mix(ALBEDO, vec3(1.0), 0.3) / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		vec3 e = LIGHT_COLOR * ATTENUATION * (abs(ndl) * 0.74 + 0.26) / PI;
 		DIFFUSE_LIGHT += e * mv_roll_k(e * ALBEDO, 0.9, 1.6);

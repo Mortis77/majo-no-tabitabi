@@ -3,6 +3,7 @@
 // night and in rain (u_day, u_alpha), faded near the camera and far away. INSTANCE_CUSTOM = (size, phase, speed, -).
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, skip_vertex_transform, shadows_disabled, fog_disabled;
+#include "res://render/colour_space.gdshaderinc"
 
 global uniform vec3 mv_fog_col;
 
@@ -49,6 +50,6 @@ void fragment() {
 	if (a < 0.004) discard;
 	vec3 shade = mv_fog_col * (0.85 + 0.25 * u_day);
 	vec3 lit = mix(mv_fog_col, vec3(1.0, 0.97, 0.92), 0.65 * u_day) * (0.6 + 0.5 * u_day);
-	ALBEDO = mix(shade, lit, smoothstep(0.15, 0.85, v_uv.y + (cloud - 0.5) * 0.4));
+	ALBEDO = mv_surface_out(mix(shade, lit, smoothstep(0.15, 0.85, v_uv.y + (cloud - 0.5) * 0.4)));
 	ALPHA = a * u_alpha * v_fade;
 }

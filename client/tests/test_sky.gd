@@ -13,6 +13,27 @@ func run(t) -> void:
 	var sky = g.sys("sky")
 	var S = sky.get_script()
 
+	# The settings panel and restored preferences use the same path.
+	var initial_look: String = sky.look_name
+	var override = g.params.get("look")
+	g.params.erase("look")
+	var prefs: Dictionary = g.sys("save").settings.duplicate(true)
+	prefs["look"] = "vivid"
+	g.emit("settings:changed", prefs)
+	t.eq(sky.look_name, "vivid", "the colour option reaches the active viewport")
+	prefs["look"] = "unknown"
+	g.emit("settings:changed", prefs)
+	t.eq(sky.look_name, "soft", "invalid stored colour options stay safe")
+	g.params["look"] = "vivid"
+	g.emit("settings:changed", prefs)
+	t.eq(sky.look_name, "vivid", "capture look overrides the saved look")
+	if override == null:
+		g.params.erase("look")
+	else:
+		g.params["look"] = override
+	g.emit("settings:changed", g.sys("save").settings)
+	sky.set_look(initial_look)
+
 	t.eq(S.cloud_v(0.8), 0.0, "cloud palette: noon sun is the sunlit key")
 	t.ok(absf(S.cloud_v(S.CLOUD_V_SUN[1]) - 0.38) < 0.001, "cloud palette: golden hour is the early dusk key")
 	t.eq(S.cloud_v(0.21), 0.0, "cloud palette: the afternoon sun (17 h) still lights white clouds (r19)")
@@ -29,6 +50,15 @@ func run(t) -> void:
 	# by day the clouds are the web's sunlit key, exactly as before
 	sky.set_hour(12.0)
 	await t.frames(3)
+	# Exercise the LDR path on a headless runner too. Preserve art exposure
+	# while the finite-range scene target stores a dimmer picture.
+	var scene_exposure: float = sky.env.tonemap_exposure
+	sky.env.tonemap_exposure = 0.4
+	sky._update(0.0)
+	var recovered := float(sky.post_mat.get_shader_parameter("tone_exp")) * 0.4
+	t.ok(is_equal_approx(recovered, sky._exp * float(sky.LOOKS[sky.look_name]["exp"])), "the viewport restores highlights before the look")
+	sky.env.tonemap_exposure = scene_exposure
+	sky._update(0.0)
 	var lit: Vector3 = sky.sky_mat.get_shader_parameter("cloud_lit")
 	var sh: Vector3 = sky.sky_mat.get_shader_parameter("cloud_sh")
 	t.ok(lit.is_equal_approx(Vector3(1.25, 1.25, 1.25)), "noon: cloud_lit is the sunlit white (%s)" % lit)

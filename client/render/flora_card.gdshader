@@ -8,6 +8,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled, skip_vertex_transform;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 #include "res://render/botanical_lod.gdshaderinc"
 #include "res://render/cast_gate.gdshaderinc"
 
@@ -175,13 +176,13 @@ void vertex() {
 void fragment() {
 	if (v_fixed_cut > 0.0 && fract(52.982 * fract(dot(FRAGCOORD.xy, vec2(0.06711, 0.00584)))) < v_fixed_cut) discard;
 	if (mv_near_cut(VERTEX, FRAGCOORD.xy, mv_near.y)) discard;   // the follow camera's near fade (look.gdshaderinc)
-	vec4 c = albedo;
+	vec4 c = mv_colour_sample(albedo);
 	if (tex_mode > 0) {
 		vec4 tx = texture(albedo_lin, UV);
 		c.rgb *= mv_flora_albedo(tex_mode, tx, use_vertex_color ? v_col : vec3(1.0), use_vertex_color ? v_col2 : col2, painted);
 		c.a *= tx.a;
 	} else {
-		c *= texture(albedo_tex, UV);
+		c *= mv_colour_sample(texture(albedo_tex, UV));
 		if (use_vertex_color) c.rgb *= v_col;   // three vertexColors: rgb only (the bake's instance colours carry alpha 0)
 	}
 	if (v_season.x + v_season.y > 0.001) {
@@ -217,7 +218,12 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));   // web post.js GTAO share (look.gdshaderinc)
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, vec3(0.0));
+	FOG = vec4(0.0);
+#endif
 	METALLIC = 0.0;
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 // the flora light (render/flora.gdshader): keep the two in step
@@ -240,6 +246,9 @@ void light() {
 		DIFFUSE_LIGHT += col * (look_b.x * (0.25 + bt) * (0.4 + 0.6 * sh) * clamp(0.7 - ndl * 0.5, 0.0, 1.0)) / PI;
 		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(N, 0.0)).xyz);
 		DIFFUSE_LIGHT += mv_ambient_at(nw, lit, look_a.w, v_wp, INV_VIEW_MATRIX[3].xyz) / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		vec3 e = LIGHT_COLOR * ATTENUATION * clamp(abs(ndl) * 0.75 + 0.25, 0.0, 1.0) / PI;
 		DIFFUSE_LIGHT += e * mv_roll_k(e * ALBEDO, 0.9, 1.6);

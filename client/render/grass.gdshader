@@ -20,6 +20,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 #include "res://render/marks.gdshaderinc"
 #include "res://render/wake.gdshaderinc"
 
@@ -356,7 +357,7 @@ void vertex() {
 	}
 	vec3 col = mv_meadow(textureLod(ground_noise, root / 1300.0, 0.0).r, textureLod(ground_noise, root / 270.0 + 0.31, 0.0).g,
 		n2, n3, n4, curv);
-	col *= mix(vec3(1.0), vec3(0.75, 0.81, 0.72), wood);
+	col = mv_woodland(col, wood);
 	col = mix(col, col * vec3(0.8, 0.9, 0.84), damp * 0.7);
 	vec2 wd = mv_wind.xy;
 	float along = dot(root, wd);
@@ -673,7 +674,7 @@ void vertex() {
 		float dry = fract(keep_h * 13.7);
 		vec3 dusk_tip = dry < 0.45 ? vec3(0.745, 0.456, 0.080) : dry < 0.75 ? vec3(0.631, 0.188, 0.069) : vec3(0.807, 0.631, 0.254);
 		tip = mix(tip, dusk_tip, w_dusk * 0.85 * (1.0 - crop));
-		vec3 root_sun = mix(vec3(0.64, 0.72, 0.84), ROOT_SUN, 1.0 - mv_sky.z);
+		vec3 root_sun = mix(vec3(0.69, 0.77, 0.91), ROOT_SUN, 1.0 - mv_sky.z);
 		vec3 root0 = mix(col * mix(vec3(0.44, 0.57, 0.63), root_sun, w_sun), col * vec3(0.66, 0.54, 0.44), w_dusk);
 		vec3 c = mix(root0, tip, smoothstep(0.0, 1.0, t)) * (1.0 + (width_h - 0.5) * mix(0.12, 0.05, w_clear));
 		c *= 1.0 + close_blade * ((1.0 - abs(side)) * 0.098 + side * 0.055 - 0.146 * (1.0 - t) - press.z * 0.14);
@@ -708,8 +709,8 @@ void vertex() {
 		float fresh = (1.0 - crop) * (1.0 - fl_b) * (1.0 - far) * (1.0 - w_dusk) * (1.0 - mv_sky.x);
 		float tier = smoothstep(0.36, 0.74, n1 * 0.72 + nb * 0.28);
 		float tips = smoothstep(0.44, 0.95, t) * (0.3 + tier * 0.7);
-		vec3 canopy = mix(vec3(0.72, 0.89, 1.28), vec3(1.23, 1.09, 0.94), tips);
-		v_col = mix(v_col, v_col * canopy + vec3(0.012, 0.023, 0.035) * (1.0 - tips), fresh);
+		vec3 canopy = mix(vec3(0.87, 0.94, 1.12), vec3(1.275, 1.11, 0.85), tips);
+		v_col = mix(v_col, v_col * canopy + vec3(0.008, 0.017, 0.018) * (1.0 - tips), fresh);
 		// the laid swath reads like a mown stripe (web laidTone)
 		v_col = mix(v_col, mv_wake_laid_tone(v_col, wk.xy, root - cam.xz), smoothstep(0.04, 0.6, wk.z));
 		// back-lit translucency (web vGTrans): less far off, on the plots and near the eye; the rice's leaves and grain
@@ -750,7 +751,13 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	AO_LIGHT_AFFECT = mv_ao_affect(ALBEDO, length(VERTEX));   // web post.js GTAO share (look.gdshaderinc)
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, EMISSION);
+	FOG = vec4(0.0);
+	EMISSION = vec3(0.0);
+#endif
 	METALLIC = 0.0;
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {
@@ -785,7 +792,15 @@ void light() {
 		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(N, 0.0)).xyz);
 		// web grass: x0.85 on the indirect where the sun does not reach (mvLitK: cast and cloud shadow, and the faces
 		// turned from the sun)
-		DIFFUSE_LIGHT += mv_ambient(nw, lit, 1.0) * mix(0.85, 1.0, lit) / PI;
+		// Golden transmission at the tip, cooler reflected skylight at
+		// the root. Leave rice, cut flowers and distant bloom colours intact.
+		float tip = blade * smoothstep(0.5, 0.97, v_t);
+		vec3 through = mix(vec3(1.0), vec3(1.18, 1.042, 0.83), tip * lit);
+		DIFFUSE_LIGHT += mv_ambient(nw, lit, 1.0) * through * mix(0.91, 1.0, lit) / PI;
+		SPECULAR_LIGHT += mv_hemi_sky * vec3(0.01, 0.022, 0.032) * blade * (1.0 - lit) / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * 0.6 / PI;
 	}

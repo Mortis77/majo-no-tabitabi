@@ -40,6 +40,7 @@ void fragment() {
 	dens *= clamp((VERTEX.z - vp.z) / 10.0, 0.0, 1.0);
 	ALBEDO = mix(vec3(0.53, 0.79, 0.94), vec3(0.9, 0.95, 0.99), n2);   // r21: a cool grey-blue, never paper white
 	ALPHA = clamp(dens, 0.0, 0.38);
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {

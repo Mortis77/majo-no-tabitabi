@@ -6,6 +6,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 
 uniform int kind = 0;
 uniform float u_time = 0.0;
@@ -15,11 +16,13 @@ uniform sampler2D look_noise : filter_linear_mipmap, repeat_enable;
 
 varying vec3 v_wp;
 varying vec3 v_col;
+varying vec3 v_part;
 
 void vertex() {
 	float ph = INSTANCE_CUSTOM.x;
 	vec3 p = VERTEX;   // the web's `position` (rest pose); VERTEX = its `transformed`
 	v_col = COLOR.rgb;
+	v_part = p;
 	if (kind == 0) {
 		float pk = pow(max(0.0, sin(u_time * 2.3 + ph * 37.0)), 6.0);
 		if (p.z > 0.05) {
@@ -56,7 +59,23 @@ void fragment() {
 	vec3 c = v_col;
 	float wash = mv_fbm4(look_noise, v_wp.xz / 37.0) - 0.5;
 	c *= vec3(1.0 + 0.05 * wash, 1.0, 1.0 - 0.05 * wash);
-	ALBEDO = c;
+	if (kind == 2) {
+		// Moving books retain their gilt rules and exposed paper in object space.
+		float up = (mat3(INV_VIEW_MATRIX) * NORMAL).y;
+		float spine = step(0.081, v_part.y) * (1.0 - step(0.45, abs(v_part.x)));
+		float upright = 1.0 - step(0.412, v_part.y);
+		float paper = mix(1.0 - smoothstep(0.013, 0.022, abs(v_part.y - 0.445)), smoothstep(0.8, 0.99, up), upright);
+		float rule = min(abs(v_part.y - 0.122), abs(v_part.y - 0.148));
+		float band = (1.0 - smoothstep(0.002, 0.004 + fwidth(v_part.y), rule)) * upright;
+		c = mix(c, vec3(0.91, 0.544, 0.133), band * spine);
+		c = mix(c, vec3(0.824, 0.694, 0.47), paper * spine);
+	}
+	ALBEDO = mv_surface_out(c);
+	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, vec3(0.0));
+	FOG = vec4(0.0);
+#endif
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 }
@@ -90,7 +109,10 @@ void light() {
 			DIFFUSE_LIGHT += col * (look_b.x * (0.25 + bt) * (0.4 + 0.6 * sh) * clamp(0.7 - ndl * 0.5, 0.0, 1.0)) / PI;
 		}
 		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(N, 0.0)).xyz);
-		DIFFUSE_LIGHT += mv_ambient(nw, lit, look_a.w) / PI;
+		DIFFUSE_LIGHT += mv_ambient_at(nw, lit, look_a.w, v_wp, INV_VIEW_MATRIX[3].xyz) / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		vec3 e = LIGHT_COLOR * ATTENUATION * clamp(ndl * 0.75 + 0.25, 0.0, 1.0) / PI;
 		DIFFUSE_LIGHT += e * mv_roll_k(e, 0.9, 1.6);

@@ -2,6 +2,7 @@
 // drift downwind, grow and fade over ~12 s. INSTANCE_CUSTOM.x = phase; u_light = the daylight (grey at night).
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, skip_vertex_transform, shadows_disabled;
+#include "res://render/colour_space.gdshaderinc"
 
 uniform float u_time = 0.0;
 uniform float u_light = 1.0;
@@ -28,6 +29,6 @@ void fragment() {
 	float r = length(v_uv - 0.5) * 2.0;
 	float a = (1.0 - smoothstep(0.35, 1.0, r)) * smoothstep(0.0, 0.12, v_t) * (1.0 - v_t) * 0.42;
 	if (a < 0.01) discard;
-	ALBEDO = mix(vec3(0.55, 0.55, 0.6), vec3(0.93, 0.92, 0.9), u_light) * (0.92 + 0.08 * (1.0 - r));
+	ALBEDO = mv_surface_out(mix(vec3(0.55, 0.55, 0.6), vec3(0.93, 0.92, 0.9), u_light) * (0.92 + 0.08 * (1.0 - r)));
 	ALPHA = a;
 }

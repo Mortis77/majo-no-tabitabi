@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 
 uniform vec2 skyline = vec2(0.0);
 varying vec3 pigment;
@@ -80,6 +81,11 @@ void fragment() {
 	ALBEDO = pigment;
 	ROUGHNESS = 1.0;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, vec3(0.0));
+	FOG = vec4(0.0);
+#endif
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {
@@ -88,6 +94,10 @@ void light() {
 		float lit = smoothstep(-0.15, 0.22, facing);
 		float band = 0.16 + 0.39 * lit + 0.45 * smoothstep(0.38, 0.78, facing);
 		vec3 nw = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
-		DIFFUSE_LIGHT += (mv_ambient(nw, lit, 1.0) + LIGHT_COLOR * band * ATTENUATION) / PI;
+		vec3 crown = mix(vec3(0.84, 0.98, 1.15), vec3(1.13, 1.04, 0.89), lit);
+		DIFFUSE_LIGHT += (mv_ambient(nw, lit * ATTENUATION, 1.0) + LIGHT_COLOR * band * ATTENUATION) * crown / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	}
 }

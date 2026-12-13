@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 
 uniform sampler2D look_noise : filter_linear_mipmap, repeat_enable;
 varying vec3 rest_pos;
@@ -44,6 +45,11 @@ void fragment() {
 	ALBEDO = c;
 	ROUGHNESS = 0.91;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, vec3(0.0));
+	FOG = vec4(0.0);
+#endif
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {
@@ -53,6 +59,9 @@ void light() {
 		float band = 0.12 + 0.37 * key + 0.51 * smoothstep(0.32, 0.83, ndl);
 		vec3 n = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
 		DIFFUSE_LIGHT += (mv_ambient(n,key,1.0) + LIGHT_COLOR * band * ATTENUATION) / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * max(0.0, dot(NORMAL, LIGHT)) / PI;
 	}

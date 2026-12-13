@@ -35,9 +35,9 @@ void fragment(){
 	float rimline = 1.0 - smoothstep(0.004,edge,abs(h-0.92));
 	float inlay = max(rimline,max(enamel,wire));
 	vec3 gold = mix(vec3(1.0,0.49,0.069),vec3(0.53,0.18,1.0),life.y);
-	ALBEDO = mix(base,gold,inlay);
+	ALBEDO = mv_surface_out(mix(base,gold,inlay));
 	float strike = exp(-19.0*abs(h-fract(life.x*1.9)));
 	float glow = 1.6*(1.0-smoothstep(0.28,1.35,life.x)) + life.y*(0.69+1.9*strike);
-	EMISSION = base*0.21 + gold*inlay*(0.58+glow);
+	EMISSION = mv_surface_out(base*0.21 + gold*inlay*(0.58+glow));
 	FOG = mv_air(VERTEX,INV_VIEW_MATRIX,CAMERA_VISIBLE_LAYERS);
 }

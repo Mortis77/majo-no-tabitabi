@@ -5,6 +5,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 #include "res://systems/life/vat.gdshaderinc"
 
 uniform vec4 look_a = vec4(0.5, 0.0, 0.5, 0.8);
@@ -23,7 +24,12 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = v_col;
+	ALBEDO = mv_surface_out(v_col);
+	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, vec3(0.0));
+	FOG = vec4(0.0);
+#endif
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 }
@@ -47,7 +53,10 @@ void light() {
 		float toL = clamp(ndl * 0.6 + 0.55, 0.0, 1.0);
 		SPECULAR_LIGHT += col * mix(ALBEDO, vec3(1.0), 0.35) * (1.7 * look_a.x * fres * toL * back * sh * mv_light.z) / PI;
 		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(N, 0.0)).xyz);
-		DIFFUSE_LIGHT += mv_ambient(nw, lit, look_a.w) / PI;
+		DIFFUSE_LIGHT += mv_ambient_at(nw, lit, look_a.w, v_wp, INV_VIEW_MATRIX[3].xyz) / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		vec3 e = LIGHT_COLOR * ATTENUATION * clamp(ndl * 0.75 + 0.25, 0.0, 1.0) / PI;
 		DIFFUSE_LIGHT += e * mv_roll_k(e, 0.9, 1.6);

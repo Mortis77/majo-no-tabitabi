@@ -186,25 +186,17 @@ func _draw(kind: String, mesh: Mesh, mat: ShaderMaterial, xfs: Array, cust: Arra
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = not cust.is_empty()
+	# Compatibility packs instance colour and animation data in the same
+	# attribute. Give vertex-painted actors an explicit white multiplier.
+	mm.use_colors = mat.shader == SH_BODY
 	mm.mesh = mesh
 	mm.instance_count = n
-	var stride := 16 if mm.use_custom_data else 12
-	var buf := PackedFloat32Array()
-	buf.resize(n * stride)
+	mm.buffer = _instance_buffer(xfs, cust, mm.use_colors)
 	var lo := Vector3(INF, INF, INF)
 	var hi := -lo
-	for i in n:
-		var xf: Transform3D = xfs[i]
-		var o := i * stride
-		buf[o] = xf.basis.x.x; buf[o + 1] = xf.basis.y.x; buf[o + 2] = xf.basis.z.x; buf[o + 3] = xf.origin.x
-		buf[o + 4] = xf.basis.x.y; buf[o + 5] = xf.basis.y.y; buf[o + 6] = xf.basis.z.y; buf[o + 7] = xf.origin.y
-		buf[o + 8] = xf.basis.x.z; buf[o + 9] = xf.basis.y.z; buf[o + 10] = xf.basis.z.z; buf[o + 11] = xf.origin.z
-		if mm.use_custom_data:
-			var c: Color = cust[i]
-			buf[o + 12] = c.r; buf[o + 13] = c.g; buf[o + 14] = c.b; buf[o + 15] = c.a
+	for xf: Transform3D in xfs:
 		lo = lo.min(xf.origin)
 		hi = hi.max(xf.origin)
-	mm.buffer = buf
 	var mi := MultiMeshInstance3D.new()
 	mi.name = kind
 	mi.multimesh = mm
@@ -217,6 +209,29 @@ func _draw(kind: String, mesh: Mesh, mat: ShaderMaterial, xfs: Array, cust: Arra
 		_mats.append(mat)
 	tris[kind] = _tris(mesh)
 	return mi
+
+
+static func _instance_buffer(xfs: Array, cust: Array, painted: bool) -> PackedFloat32Array:
+	var n := xfs.size()
+	var has_motion := not cust.is_empty()
+	var data_at := 16 if painted else 12
+	var stride := data_at + (4 if has_motion else 0)
+	var buf := PackedFloat32Array()
+	buf.resize(n * stride)
+	for i in n:
+		var xf: Transform3D = xfs[i]
+		var o := i * stride
+		buf[o] = xf.basis.x.x; buf[o + 1] = xf.basis.y.x; buf[o + 2] = xf.basis.z.x; buf[o + 3] = xf.origin.x
+		buf[o + 4] = xf.basis.x.y; buf[o + 5] = xf.basis.y.y; buf[o + 6] = xf.basis.z.y; buf[o + 7] = xf.origin.y
+		buf[o + 8] = xf.basis.x.z; buf[o + 9] = xf.basis.y.z; buf[o + 10] = xf.basis.z.z; buf[o + 11] = xf.origin.z
+		if painted:
+			for k in 4:
+				buf[o + 12 + k] = 1.0
+		if has_motion:
+			o += data_at
+			var c: Color = cust[i]
+			buf[o] = c.r; buf[o + 1] = c.g; buf[o + 2] = c.b; buf[o + 3] = c.a
+	return buf
 
 
 static func _tris(mesh: Mesh) -> int:

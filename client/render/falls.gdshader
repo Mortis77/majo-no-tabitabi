@@ -117,6 +117,8 @@ void fragment() {
 	ALBEDO = col;
 	ALPHA = clamp(a * soft, 0.0, 1.0);
 	EMISSION = col * mv_hemi_sky * 0.22;   // r21: the open sky's fill on the white water (it reads against lit rock)
+	ALBEDO = mv_surface_out(ALBEDO);
+	EMISSION = mv_surface_out(EMISSION);
 }
 
 void light() {

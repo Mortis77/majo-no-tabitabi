@@ -229,6 +229,8 @@ func make_material(calm: float) -> ShaderMaterial:
 	m.set_shader_parameter("calm_trial", _calm_trial)
 	m.set_shader_parameter("clear_bay", _clear_bay)
 	m.set_shader_parameter("refraction", bool(G.quality.get("water_refraction", true)))
+	var sky = G.sys("sky") if G.has_sys("sky") else null
+	m.set_shader_parameter("scene_gain", sky.scene_gain() if sky and sky.has_method("scene_gain") else 1.0)
 	m.set_shader_parameter("debug_view", int(G.params.get("water-debug", "0")))   # --water-debug=N (render/water.gdshader)
 	if _flow_tex:
 		m.set_shader_parameter("flow_tex", _flow_tex)

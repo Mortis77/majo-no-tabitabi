@@ -23,8 +23,6 @@ uniform vec3 flash = vec3(0.0);
 // in or over the deck). A narrow band shares the same optical depth between both passes.
 uniform bool veil_below = false;
 #include "res://systems/weather/cloud_density.gdshaderinc"
-const vec3 CLEAR_BELLY = vec3(0.245, 0.365, 0.56);  // r19: a clear day's cloud shade (linear, luminance ~0.4)
-const vec3 CLEAR_CROWN = vec3(1.48, 1.49, 1.55);   // r19: a clear day's sunlit crowns brighter and a touch cool (pure white on screen)
 const float RS = 0.025;
 const float RM = 0.0258;
 const vec3 RING_COL = vec3(1.0, 0.527, 0.122);
@@ -107,7 +105,7 @@ vec3 sky_base(vec3 d) {
 	vec3 col = mix(zen_col, hor_col, pow(1.0 - elp, mix(3.2, 4.2, clr)));
 	if (el < 0.0) col = mix(hor_col, mv_fog_col * 0.85, 1.0 - smoothstep(-0.2, 0.0, el));
 	// Keep a cyan strip at the skyline and carry a deeper blue up the dome.
-	col *= mix(vec3(1.0), vec3(0.69, 0.91, 1.09), clr * smoothstep(0.055, 0.53, elp));
+	col *= mix(vec3(1.0), vec3(0.43, 0.88, 1.14), clr * smoothstep(0.025, 0.38, elp));
 	float cs = dot(d, mv_sun_dir);
 	col += vec3(1.0, 0.85, 0.65) * (pow(max(cs, 0.0), 24.0) * 0.3 + pow(max(cs, 0.0), 4.0) * 0.07) * sun_vis * (1.0 - mv_sky.x);
 	// low sun: a warm glow on its side of the horizon
@@ -209,7 +207,7 @@ void sky() {
 	vec3 d = normalize(EYEDIR);
 	float el = d.y;
 	if (AT_CUBEMAP_PASS) {
-		COLOR = sky_base(d);
+		COLOR = mv_surface_out(sky_base(d));
 #if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 	} else if (AT_HALF_RES_PASS) {
 		vec4 layer = atmosphere(POSITION, d);
@@ -247,6 +245,6 @@ void sky() {
 			float s = stars(d, 220.0, 0.16, mv_look.w) + stars(d, 520.0, 0.1, mv_look.w) * 0.6;
 			col += vec3(0.85, 0.9, 1.0) * s * nightK * (1.0 - cloud) * 1.6;
 		}
-		COLOR = col + flash;
+		COLOR = mv_surface_out(col + flash);
 	}
 }

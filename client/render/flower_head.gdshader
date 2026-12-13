@@ -266,7 +266,7 @@ void fragment() {
 		vec2 P = length(q) * vec2(cos(abs(a)), sin(abs(a)));
 		vec2 ed = vec2(0.445, 0.3233) - vec2(1.0, 0.0);
 		float sd = (ed.x * P.y - ed.y * (P.x - 1.0)) / length(ed);
-		c.rgb = (use_vertex_color ? COLOR.rgb : albedo.rgb) * (a > 0.0 ? 1.0 : 0.86) * (0.9 + 0.1 * smoothstep(0.0, 0.8, length(q)));
+		c.rgb = (use_vertex_color ? COLOR.rgb : mv_linear_input(albedo.rgb)) * (a > 0.0 ? 1.0 : 0.86) * (0.9 + 0.1 * smoothstep(0.0, 0.8, length(q)));
 		float span = length(q);
 		float close_up = 1.0 - smoothstep(4.0, 12.0, length(VERTEX));
 		float vein = 1.0 - smoothstep(0.006, 0.032, abs(a) * span);
@@ -280,7 +280,7 @@ void fragment() {
 		v_gloss = -1.0;  // the light, not lit through
 		uv = UV;
 	} else if (v_fl.w > 0.5 && v_fl.w < 1.5) {
-		c.rgb = mix(stalk_col, stalk_dull, v_fl.z) * (0.7 + 0.3 * (1.0 - abs(UV.x)));
+		c.rgb = mix(mv_linear_input(stalk_col), mv_linear_input(stalk_dull), v_fl.z) * (0.7 + 0.3 * (1.0 - abs(UV.x)));
 		v_thin = 0.35 * (1.0 - v_fl.z);   // and its stalks plain toon as they dull
 		v_gloss = -v_fl.z;
 		uv = vec2(0.5);
@@ -293,17 +293,17 @@ void fragment() {
 			a = texture(heads_tex, uv);
 			m = texture(heads_m, uv);
 		}
-		vec3 band = use_vertex_color ? COLOR.rgb : albedo.rgb;
+		vec3 band = use_vertex_color ? COLOR.rgb : mv_linear_input(albedo.rgb);
 		// the band colour over the whole petal (the painted lit rim read as a pale ring round every head), in light and
 		// deep patches across the band with a little warm / cool drift, so a band is a field of flowers, not a plate
-		c.rgb = a.rgb * mix(vec3(1.0), band, min(1.0, m.r * 1.5));
+		c.rgb = mv_linear_input(a.rgb) * mix(vec3(1.0), band, min(1.0, m.r * 1.5));
 		c.rgb *= mix(vec3(1.0), v_mot, m.r * (1.0 - v_fl.z));
 		c.rgb = mix(c.rgb, vec3(mv_lum(c.rgb)) * vec3(1.0, 0.94, 0.82) * 0.85, v_fl.z * (1.0 - m.r));
 		c.rgb = max(mix(vec3(mv_lum(c.rgb)), c.rgb, 1.0 + far_sat * v_far * m.r * (1.0 - v_fl.z)), vec3(0.0));
 		c.a = a.a;
 		if (v_fl.w > 2.5) {
 			if (v_fl.x < 0.25 && v_fl.y > 0.25) {
-				c.rgb *= mix(vec3(1.0), bed_gold, m.r);
+				c.rgb *= mix(vec3(1.0), mv_linear_input(bed_gold), m.r);
 			}
 			c.rgb = max(mix(vec3(mv_lum(c.rgb)), c.rgb, 1.0 + bed_tone.y * m.r * (1.0 - v_fl.z)), vec3(0.0)) * bed_tone.x;
 		}
@@ -328,4 +328,5 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+	ALBEDO = mv_surface_out(ALBEDO);
 }

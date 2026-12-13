@@ -3,6 +3,7 @@
 // Instance: COLOR = (rim colour (linear HDR), brightness)  INSTANCE_CUSTOM = (pulse phase, core colour (linear HDR))
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+#include "res://render/colour_space.gdshaderinc"
 
 varying vec3 v_c;
 
@@ -26,6 +27,6 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = v_c;
+	ALBEDO = mv_surface_out(v_c);
 	ALPHA = 1.0;
 }

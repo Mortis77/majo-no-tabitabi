@@ -1,11 +1,10 @@
-// Tone curve + final grade (web src/render/post.js TONE_GLSL agx() + GRADE_FRAG). Godot renders the HDR scene, adds
-// its glow (additive, like the web bloom) and passes it through untouched (linear tonemapper, use_hdr_2d), so this
-// reads linear HDR: the web AgX (Rec.2020 log encoding, contrast around 0.606, sigmoid, saturation back) -> sRGB,
-// then clamped contrast-adaptive sharpen, lift / gain, vibrance with a saturation knee (skin and white cloth
-// protected), contrast around middle grey, highlight roll-off, shadow split tone, vignette, flash, dither, and back
-// to linear for the HDR 2D buffer. systems/sky lerps the uniforms between the look's sun / dusk / night grades.
+// Apply the same AgX curve to both viewports. The 3D view keeps its HDR
+// values on Forward+, while Compatibility needs its screen sample decoded
+// first. Grade once in display space before the separate, ungraded HUD.
 shader_type canvas_item;
 render_mode unshaded;
+
+#include "res://render/colour_space.gdshaderinc"
 
 uniform sampler2D screen : hint_screen_texture, filter_linear, repeat_disable;
 uniform vec3 lift = vec3(0.006, 0.01, 0.018);
@@ -47,7 +46,7 @@ vec3 agx(vec3 c) {
 	return clamp(c, 0.0, 1.0);
 }
 vec3 to_srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-vec3 tm(vec2 uv) { return to_srgb(agx(texture(screen, uv).rgb)); }
+vec3 tm(vec2 uv) { return to_srgb(agx(mv_linear_input(texture(screen, uv).rgb))); }
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
@@ -82,7 +81,12 @@ void fragment() {
 		float lm = clamp(lum(c), 0.0, 1.0);
 		float delta = lm * (1.0 - lm) * (4.0 * (contrast - 1.0) * (lm - 0.5) + mid_lift * (2.0 - lm));
 		if (delta < 0.0) c *= 1.0 + delta / max(0.0001, lm);
-		else c += (1.0 - c) * delta / max(0.0001, 1.0 - lm);
+		else {
+			// Raising mids towards white drains colour from grass and dark
+			// cloth. Share the lift across channels until one reaches white.
+			float lift_y = min(delta, max(0.0, 1.0 - max(max(c.r, c.g), c.b)));
+			c += lift_y + (1.0 - c) * (delta - lift_y) / max(0.0001, 1.0 - lm);
+		}
 		c *= 1.0 - hi_roll * 0.1 * smoothstep(0.58, 1.0, lum(c));
 		float shd = 1.0 - smoothstep(0.0, 0.45, l);
 		c *= mix(vec3(1.0), sh_tint, shd * shd);

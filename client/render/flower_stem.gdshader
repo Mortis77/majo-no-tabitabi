@@ -73,7 +73,7 @@ void fragment() {
 	vec3 c;
 	float a = 1.0;
 	if (v_leaf < 0.5) {
-		c = stem_col * (0.72 + 0.28 * (1.0 - UV.x * UV.x)) * mix(0.8, 1.05, UV.y);
+		c = mv_linear_input(stem_col) * (0.72 + 0.28 * (1.0 - UV.x * UV.x)) * mix(0.8, 1.05, UV.y);
 		v_thin = 0.3;
 	} else {
 		// a lance: widest a third of the way, a midrib, darker toward the stem
@@ -81,7 +81,7 @@ void fragment() {
 		float w = pow(sin(3.1416 * pow(t, 0.75)), 0.7) * (1.0 - 0.15 * t);
 		a = smoothstep(w + 0.04, w - 0.04, abs(UV.x));
 		float rib = 1.0 - smoothstep(0.0, 0.12, abs(UV.x));
-		c = leaf_col * mix(0.75, 1.05, t) * (1.0 + 0.18 * rib);
+		c = mv_linear_input(leaf_col) * mix(0.75, 1.05, t) * (1.0 + 0.18 * rib);
 		v_thin = 0.8;
 	}
 	c *= COLOR.rgb;
@@ -96,4 +96,5 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);   // the env fog with the web's near fade (look.gdshaderinc)
+	ALBEDO = mv_surface_out(ALBEDO);
 }

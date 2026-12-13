@@ -6,6 +6,8 @@
 // are already multiplied by the hemisphere intensity. The DirectionalLight3D (the key) carries the same colour with
 // energy = intensity / PI, so LIGHT_COLOR in light() equals three's directLight.color.
 
+#include "res://render/colour_space.gdshaderinc"
+
 global uniform vec3 mv_sun_dir;      // direction TO the sun disc (world, unit): sky, glints, cloud-shadow projection
 global uniform vec3 mv_sun_col;      // sun colour x intensity at the camera (0 at night)
 global uniform vec3 mv_hemi_sky;     // sky side of the ambient hemisphere (x hemisphere intensity)
@@ -58,7 +60,7 @@ bool mv_near_cut(vec3 view_pos, vec2 frag, float reach) {
 }
 
 #define MV_FILL_LIT 0.045
-#define MV_FILL_SHADE 0.12
+#define MV_FILL_SHADE 0.155
 
 float mv_lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -191,16 +193,14 @@ vec3 mv_ambient(vec3 nw, float lit, float tint_k) {
 // drift of 9 m, then broad swells of lush cool and sun-dried warm green, deeper cool green in hollows, warm knolls.
 // n0..n4 = ground noise at xz / 1300 .r, / 270 + 0.31 .g, / 57 + 0.77 .b, / 9.1 .r, / 23 + 0.45 .g; curv = mean ground
 // height 8 m round the point minus its own (m). The terrain and the blades both use it.
-const vec3 MV_MEADOW_SUN = vec3(0.2623, 0.5457, 0.0823);     // 0x8cc351
-const vec3 MV_MEADOW_DARK = vec3(0.1620, 0.3864, 0.1046);    // 0x70a75b
-const vec3 MV_MEADOW_LIGHT = vec3(0.4678, 0.6172, 0.1413);   // 0xb6ce69
-const vec3 MV_MEADOW_DEEP = vec3(0.0908, 0.3712, 0.1779);    // 0x55a475
-const vec3 MV_MEADOW_TEAL = vec3(0.1384, 0.4179, 0.2051);    // 0x68ad7d
-const vec3 MV_MEADOW_DRY = vec3(0.4735, 0.5210, 0.1329);     // 0xb7bf66
-// r19: the meadow a clearer yellow-green, a touch less red and more blue (under the round 18 grade the web's greens read
-// lime: hue ~86 deg, blue near nothing on screen) and about 12 % darker, so with the lighter roots the near field is no
-// lighter than round 18's (the owner finds a whitish picture); a grey or wet day keeps the web's greens
-const vec3 MV_MEADOW_TUNE = vec3(0.81, 0.89, 1.14);
+// Sunlit slopes share a yellow-green base with their blades. Hue moves
+// towards jade in hollows, rather than adding a blue-grey film at the roots.
+const vec3 MV_MEADOW_SUN = vec3(0.292, 0.573, 0.076);
+const vec3 MV_MEADOW_DARK = vec3(0.174, 0.403, 0.089);
+const vec3 MV_MEADOW_LIGHT = vec3(0.49, 0.676, 0.121);
+const vec3 MV_MEADOW_DEEP = vec3(0.108, 0.355, 0.139);
+const vec3 MV_MEADOW_TEAL = vec3(0.117, 0.400, 0.166);
+const vec3 MV_MEADOW_DRY = vec3(0.578, 0.548, 0.148);
 vec3 mv_meadow(float n0, float n1, float n2, float n3, float n4, float curv) {
 	vec3 c = mix(MV_MEADOW_DARK, MV_MEADOW_SUN, smoothstep(0.36, 0.64, n1));
 	c = mix(c, MV_MEADOW_LIGHT, smoothstep(0.58, 0.8, n2) * 0.55);
@@ -213,9 +213,17 @@ vec3 mv_meadow(float n0, float n1, float n2, float n3, float n4, float curv) {
 	float dry = smoothstep(0.56, 0.72, n1 * 0.55 + n0 * 0.45 + knoll * 0.22);
 	float lush = smoothstep(0.3, 0.72, n2 * 0.6 + n1 * 0.4);
 	c *= mix(vec3(1.06, 1.04, 0.92), vec3(0.83, 1.01, 1.04), lush);
-	c = mix(c, c * vec3(0.54, 0.78, 0.97), hollow * 0.8);
+	c = mix(c, c * vec3(0.61, 0.84, 1.12), hollow * 0.84);
 	c = mix(c, c * vec3(1.28, 1.13, 0.76), knoll * 0.69);
-	return mix(c, MV_MEADOW_DRY * (0.9 + 0.2 * n3), dry * 0.3) * mix(MV_MEADOW_TUNE, vec3(1.0), mv_sky.z);
+	vec3 meadow = mix(c, MV_MEADOW_DRY * (0.88 + 0.24 * n3), dry * 0.36);
+	return meadow * mix(vec3(0.994, 0.987, 0.92), vec3(0.84, 0.926, 1.16), mv_sky.z);
+}
+
+// Same coarse pigment beneath distant blades and close fern clumps. The
+// underlying soil shows through separately at breaks in the forest floor.
+vec3 mv_woodland(vec3 c, float wood) {
+	vec3 moss = c * vec3(0.68, 0.81, 0.95) + vec3(0.016, 0.021, 0.027);
+	return mix(c, moss, wood);
 }
 
 // The baked flora's albedo (web src/world/flora/material.js FRAG_MAP). col = the part's colour (vertex colour x its
@@ -230,8 +238,8 @@ vec3 mv_canopy_pigment(float p) {
 	// solid crown and the far cards, with a narrow third plane for sunlit leaf tips.
 	float plane = smoothstep(0.34, 0.55, p);
 	float top = smoothstep(0.68, 0.84, p);
-	return mix(vec3(0.73, 0.98, 1.52), vec3(1.18, 1.06, 0.84), warm)
-		* (0.53 + 0.17 * plane + 0.37 * p * p + 0.22 * top);
+	return mix(vec3(0.78, 0.995, 1.49), vec3(1.235, 1.095, 0.842), warm)
+		* (0.59 + 0.16 * plane + 0.365 * p * p + 0.215 * top);
 }
 vec3 mv_flora_albedo(int mode, vec4 tx, vec3 col, vec3 col2, bool painted) {
 	if (mode == 1) return mix(col2, col, tx.g) * (painted ? mv_canopy_pigment(tx.r) : vec3(0.25 + tx.r));
@@ -287,7 +295,7 @@ float mv_ao_affect(vec3 c, float dist) {
 #define MV_PAINT_NEAR 600.0
 #define MV_PAINT_L 1000.0
 #define MV_PAINT_THIN 0.7
-const vec3 MV_FOG_DAY = vec3(0.1937, 0.4276, 0.5601);   // the web's day fog row (atmo.js fog 0x77abc1 x1.05)
+const vec3 MV_FOG_DAY = vec3(0.239, 0.439, 0.663);
 #define MV_MIRROR_LAYERS 917504u
 vec4 mv_air(vec3 view_pos, mat4 inv_view, uint layers) {
 	vec3 rd = mat3(inv_view) * view_pos;   // camera -> fragment, world
@@ -319,9 +327,9 @@ vec4 mv_air(vec3 view_pos, mat4 inv_view, uint layers) {
 	float paint = mv_paint.x * (1.0 - exp(-pow(max(d - MV_PAINT_NEAR, 0.0) / MV_PAINT_L, 2.2))) * (mirror ? 0.6 : 1.0);
 	// The foreground remains clear. Pale blue between the second and third planes
 	// separates forest silhouettes long before the distant painted horizon takes over.
-	float valley = 0.036 * smoothstep(13.0, 82.0, d) + 0.158 * smoothstep(80.0, 530.0, d);
+	float valley = 0.052 * smoothstep(16.0, 92.0, d) + 0.195 * smoothstep(85.0, 490.0, d);
 	valley *= mv_paint.x * (1.0 - ov) * mix(0.55, 1.0, air_thin) * (mirror ? 0.43 : 1.0);
-	vec3 mist = mix(vec3(0.132, 0.332, 0.66), vec3(0.49, 0.31, 0.60), mv_sky.y);
+	vec3 mist = mix(vec3(0.098, 0.346, 0.801), vec3(0.472, 0.294, 0.65), mv_sky.y);
 	float veiled = air.a + valley * (1.0 - air.a);
 	air.rgb = (air.rgb * air.a + mist * valley * (1.0 - air.a)) / max(veiled, 0.0001);
 	air.a = veiled;

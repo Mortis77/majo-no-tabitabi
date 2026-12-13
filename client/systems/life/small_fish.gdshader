@@ -3,6 +3,7 @@
 // Instance: COLOR = (linear colour, HDR for light-fish; opacity)  INSTANCE_CUSTOM = (swim phase, tail amplitude, light, -)
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+#include "res://render/colour_space.gdshaderinc"
 
 varying vec4 v_c;
 varying float v_light;
@@ -19,6 +20,6 @@ void vertex() {
 
 void fragment() {
 	float e = clamp(1.0 - UV.y, 0.0, 1.0);
-	ALBEDO = v_c.rgb * (1.0 + v_light * (1.0 - UV.y) * 0.8);
+	ALBEDO = mv_surface_out(v_c.rgb * (1.0 + v_light * (1.0 - UV.y) * 0.8));
 	ALPHA = v_c.a * (0.35 + 0.65 * e);
 }

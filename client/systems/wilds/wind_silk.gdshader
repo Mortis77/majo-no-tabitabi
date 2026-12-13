@@ -35,8 +35,8 @@ void vertex(){
 void fragment(){
 	if (mv_near_cut(VERTEX, FRAGCOORD.xy, mv_near.y)) discard;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
-	ALBEDO=paint;
-	EMISSION=paint*(0.21+lit*(0.45+0.6*mv_sky.z));
+	ALBEDO = mv_surface_out(paint);
+	EMISSION = mv_surface_out(paint*(0.21+lit*(0.45+0.6*mv_sky.z)));
 	vec4 air = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
 	if (sail) {
 		float far_air = smoothstep(85.0, 350.0, length(VERTEX));

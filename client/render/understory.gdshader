@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 #include "res://render/look.gdshaderinc"
+#include "res://render/key_light.gdshaderinc"
 
 #include "res://render/meadow.gdshaderinc"
 
@@ -39,6 +40,11 @@ void fragment() {
 	ALBEDO = pigment;
 	ROUGHNESS = 0.89;
 	FOG = mv_air(VERTEX, INV_VIEW_MATRIX, CAMERA_VISIBLE_LAYERS);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	mv_key_layer = mv_key_terms(FOG, vec3(0.0));
+	FOG = vec4(0.0);
+#endif
+	ALBEDO = mv_surface_out(ALBEDO);
 }
 
 void light() {
@@ -49,6 +55,9 @@ void light() {
 		float key = smoothstep(-0.17, 0.14, lit);
 		float band = 0.16 + 0.46 * key + 0.38 * smoothstep(0.34, 0.81, lit);
 		DIFFUSE_LIGHT += (mv_ambient(n, key * ATTENUATION, 1.0) + LIGHT_COLOR * band * ATTENUATION) / PI;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		mv_composite_key(mv_key_layer, DIFFUSE_LIGHT, SPECULAR_LIGHT);
+#endif
 	} else {
 		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * max(0.0, dot(NORMAL, LIGHT)) / PI;
 	}
