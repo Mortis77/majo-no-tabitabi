@@ -3,7 +3,7 @@
 <p align="center">Free fan game · <a href="docs/guide/README.en.md">Field guide</a> · <a href="README.md">简体中文</a></p>
 
 <p align="center">
-  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">Play online</a> · <a href="https://weikezhang.cn/majo-no-tabitabi/#download">Accelerated downloads</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-windows.zip">Windows</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-macos.zip">macOS</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-android-arm64.apk">Android APK</a>
+  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">Play online</a> · <a href="https://weikezhang.cn/majo-no-tabitabi/#download">Accelerated downloads</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.2/majo-windows.zip">Windows</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.2/majo-macos.zip">macOS</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-android-arm64.apk">Android APK</a>
 </p>
 
 <p align="center">
@@ -48,7 +48,7 @@ Choose **踏上旅途** to start. Walk up to the desk in your room and press <kb
 
 When the wind sets you down at the foot of a mountain, look for a mailbox with a red flag. Carry its letter to the summit and ring the bell to unlock flight in that region.
 
-[Controls and tips](docs/guide/README.en.md) · [Choose an edition](https://weikezhang.cn/majo-no-tabitabi/) · [Release notes and checksums](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.3.1-atelier.1)
+[Controls and tips](docs/guide/README.en.md) · [Choose an edition](https://weikezhang.cn/majo-no-tabitabi/) · [Release notes and checksums](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.3.1-atelier.2)
 
 The browser and desktop editions share the same story and mechanics. **Each keeps its own local save.** The footage above comes from the desktop game. The browser starts on low settings with some differences in shadows and post-processing.
 
@@ -61,7 +61,7 @@ The browser and desktop editions share the same story and mechanics. **Each keep
 - **Windows** users should extract the whole archive and run the top-level `majo-client.exe`. The program is unsigned.
 - **macOS** users can open `Majo.app` on Apple silicon or Intel. The app has a local signature and hasn’t been notarised. If your system blocks the desktop game, you can play in your browser.
 
-Upgrading the desktop client from 0.1.0? Download the package once and extract it into a new folder. Use the same OS account to keep your save. From then on, the launcher downloads signed updates in the background and applies them at the next start. Updates are about 500 MiB each and can resume. You can turn them off in Settings.
+**Desktop updates** can be turned on or off in Settings. On 0.2.0, 0.3.0 or the earlier 0.3.1, use the usual launcher. Restart when the update is ready. The first upgrade needs a small signed download from GitHub (2.8 MiB on Windows or 5.2 MiB on macOS). The launcher then reuses installed data and downloads changed pieces in parallel from the game site. A resumable full download from GitHub is available as an automatic fallback. Older games may need a second restart. For 0.1.0 or earlier, download the new package into a separate folder and use the same OS account to keep your save.
 
 </details>
 

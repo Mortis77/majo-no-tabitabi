@@ -13,13 +13,16 @@ const site = path.join(root, 'site');
 const pub = () => fs.readFileSync(publicPath, 'utf8');
 const serial = () => Number(fs.readFileSync(path.join(root, 'tools/updater/build.txt'), 'utf8'));
 
-export function envelope(data, signature, key = pub()) {
+export function envelope(data, signature, key = pub(), migration = false) {
   if (!verify(null, data, key, signature)) throw Error('Invalid release signature');
   const release = JSON.parse(data);
   if (!Number.isSafeInteger(release.serial) || release.serial < 1 ||
       !/^client-v\d+\.\d+\.\d+(-[a-z0-9.-]+)?$/.test(release.tag) ||
       !/^[0-9a-f]{40}$/.test(release.commit)) throw Error('Invalid desktop release');
-  for (const platform of ['windows', 'macos', 'web']) {
+  if (migration ? (release.kind !== 'migration' || release.serial !== 4) : release.kind != null)
+    throw Error('Wrong desktop channel');
+  if (release.route !== undefined && !/^[0-9a-f]{64}$/.test(release.route)) throw Error('Invalid piece digest');
+  for (const platform of migration ? ['windows', 'macos'] : ['windows', 'macos', 'web']) {
     const file = release.files[platform];
     if (!Number.isSafeInteger(file.bytes) || file.bytes < 1 || file.bytes > 2 ** 31 ||
         !/^[0-9a-f]{64}$/.test(file.sha256)) throw Error('Missing release archive ' + platform);
@@ -33,6 +36,33 @@ export function feed() {
   const sig = Buffer.from(fs.readFileSync(path.join(site,'release.sig'),'utf8').trim(),'base64');
   if (JSON.parse(data).serial !== serial()) throw Error('Release build number mismatch');
   return envelope(data, sig);
+}
+
+export function migrationFeed() {
+  const b = fs.readFileSync(path.join(site,'migration.json'));
+  const sig = Buffer.from(fs.readFileSync(path.join(site,'migration.sig'),'utf8').trim(),'base64');
+  return envelope(b, sig, pub(), true);
+}
+
+function signMigration(dir, tag) {
+  if (serial() !== 4 || tag !== 'client-v0.3.1-migration.1' || fs.existsSync(path.join(site,'migration.json')))
+    throw Error('The one-time migration has already been published or is out of sequence');
+  const current = JSON.parse(fs.readFileSync(path.join(site,'release.json')));
+  const known = JSON.parse(fs.readFileSync(path.join(root,'tools/updater/legacy.json'))).find(g => g.version === 3);
+  const commit = execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
+  if (current.commit !== commit || current.serial !== 4) throw Error('Sign build 4 first');
+  for (const target of ['windows','macos']) {
+    const next = current.files[target].game;
+    if (Object.keys(next).length !== Object.keys(known[target]).length ||
+        Object.keys(next).some(n => next[n] !== known[target][n])) throw Error('Changed build 3 game');
+  }
+  const files = JSON.parse(execFileSync('python3',[path.join(root,'tools/updater/bridge.py'),dir],{encoding:'utf8'}));
+  const b = Buffer.from(JSON.stringify({kind:'migration',tag,commit,serial:4,files},null,2)+'\n');
+  const sig = sign(null, b, fs.readFileSync(secret));
+  envelope(b, sig, pub(), true);
+  fs.writeFileSync(path.join(site,'migration.json'), b, {flag:'wx'});
+  fs.writeFileSync(path.join(site,'migration.sig'), sig.toString('base64')+'\n', {flag:'wx'});
+  console.log('Verified migration for unchanged build 3 games');
 }
 
 function initKey() {
@@ -67,6 +97,7 @@ async function publish(dir, tag) {
     sums.push(sha256+'  '+name);
     release.files[kind] = item;
   }
+  release.route = execFileSync('python3',[path.join(root,'tools/updater/parts.py'),dir],{encoding:'utf8'}).trim();
   const data = Buffer.from(JSON.stringify(release,null,2)+'\n');
   const sig = sign(null, data, fs.readFileSync(secret));
   envelope(data,sig);
@@ -80,6 +111,7 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const [command, directory, tag] = process.argv.slice(2);
   if (command === 'init') initKey();
   else if (command === 'sign' && tag) await publish(directory,tag);
-  else if (command === 'verify') { feed(); console.log('Signed feed OK'); }
-  else throw Error('Expected init, sign <release-dir> <tag>, or verify');
+  else if (command === 'migration' && tag) signMigration(directory,tag);
+  else if (command === 'verify') { feed(); migrationFeed(); console.log('Signed desktop and migration feeds OK'); }
+  else throw Error('Expected init, sign <release-dir> <tag>, migration <dir> <tag>, or verify');
 }

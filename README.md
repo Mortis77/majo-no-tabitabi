@@ -3,7 +3,7 @@
 <p align="center">免费同人冒险游戏 · <a href="docs/guide/README.md">旅行手册</a> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">网页试玩</a> · <a href="https://weikezhang.cn/majo-no-tabitabi/#download">站内加速下载</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-windows.zip">Windows 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-macos.zip">macOS 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-android-arm64.apk">安卓 APK</a>
+  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">网页试玩</a> · <a href="https://weikezhang.cn/majo-no-tabitabi/#download">站内加速下载</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.2/majo-windows.zip">Windows 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.2/majo-macos.zip">macOS 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-android-arm64.apk">安卓 APK</a>
 </p>
 
 <p align="center">
@@ -48,7 +48,7 @@
 
 飞进封风界，风会把你轻轻送到地面。去找山脚飘着红旗的驿箱，替人送一封信到山顶，摇响归风铃，就能在这片山地自由飞行。
 
-[完整操作表和玩法提示](docs/guide/README.md) · [选择游戏版本](https://weikezhang.cn/majo-no-tabitabi/) · [版本说明与校验文件](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.3.1-atelier.1)
+[完整操作表和玩法提示](docs/guide/README.md) · [选择游戏版本](https://weikezhang.cn/majo-no-tabitabi/) · [版本说明与校验文件](https://github.com/shoal-rat/majo-no-tabitabi/releases/tag/client-v0.3.1-atelier.2)
 
 网页版和桌面版共用同一套剧情和玩法，**存档各自保存在本地**。上方画面录自桌面版。网页版默认低画质，部分阴影和后期效果有所不同。
 
@@ -61,7 +61,7 @@
 - **Windows** 完整解压后运行最外层的 `majo-client.exe`。程序未签名。
 - **macOS** 打开 `Majo.app`。支持 Apple 芯片和 Intel，仅本地签名，未经公证。如果系统拦截了客户端，可以先玩网页版。
 
-桌面版从 0.1.0 升级时，请重新下载并解压到新目录，使用原系统账户继续存档。之后从上面的入口启动，客户端会在后台下载已签名的更新，下次启动时生效。每次约 500 MiB，支持断点续传。可以在设置中关闭「自动更新客户端」。
+**桌面版自动更新**可在设置中开关。使用 0.2.0、0.3.0 或旧版 0.3.1 的玩家，照常从上面的入口进入游戏，等提示更新就绪后重启。首次迁移需要从 GitHub 下载一个签名组件，Windows 约 2.8 MiB，macOS 约 5.2 MiB。之后启动器会复用本地文件，优先从官网并行下载有变化的部分，失败时再从 GitHub 续传完整包。旧版可能还需再重启一次。0.1.0 及更早版本请手动下载并解压到新目录，使用原系统账户继续存档。
 
 </details>
 

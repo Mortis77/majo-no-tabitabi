@@ -41,6 +41,9 @@ jobs:
           tag=$(node -p 'require("./site/release.json").tag')
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/preview.json"
           node tools/entry.mjs metadata "$RUNNER_TEMP/preview.json"
+          compatibility=$(node -p 'require("./site/migration.json").tag')
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$compatibility" > "$RUNNER_TEMP/compatibility.json"
+          node tools/entry.mjs migration "$RUNNER_TEMP/compatibility.json"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p majo-web.zip -D "$RUNNER_TEMP"
           node tools/entry.mjs web "$RUNNER_TEMP/majo-web.zip"
           mkdir -p dist/play
@@ -49,6 +52,7 @@ jobs:
           android=$(node -p 'require("./site/android.json").tag')
           gh release download "$android" --repo "$GITHUB_REPOSITORY" -p majo-android-arm64.apk -D "$RUNNER_TEMP"
           python3 tools/download-pieces.py dist "$RUNNER_TEMP"
+          python3 tools/updater/parts.py "$RUNNER_TEMP" --site dist
           node tools/client-web.mjs stage
           npm run verify:web
       - name: Upload playable site
@@ -84,6 +88,27 @@ jobs:
           $env:MAJO_TEST_ARCHIVE = (Resolve-Path majo-windows.zip).Path
           Set-Location tools/updater
           go test -timeout 12m -count=1 -run '^TestPublishedUpdate$' -v .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Confirm the original Windows launcher can migrate and continue a save
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $legacy = "$env:RUNNER_TEMP/legacy"
+          New-Item -ItemType Directory -Force "$legacy/migration" | Out-Null
+          gh release download client-v0.3.1-atelier.1 --repo $env:GITHUB_REPOSITORY -p majo-windows.zip -D $legacy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash "$legacy/majo-windows.zip" -Algorithm SHA256).Hash -ne '3e2c49b79636034840d187ad64cb9cc250fbed007089249134a4e04b5f190a64') {
+            throw 'Unexpected v1 launcher archive'
+          }
+          Expand-Archive "$legacy/majo-windows.zip" "$legacy/v1"
+          $env:MAJO_TEST_OLD_ENTRY = (Get-Item "$legacy/v1/*/majo-client.exe").FullName
+          $compat = (Get-Content site/migration.json -Raw | ConvertFrom-Json).tag
+          gh release download $compat --repo $env:GITHUB_REPOSITORY -p majo-windows.zip -D "$legacy/migration"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:MAJO_TEST_MIGRATION = "$legacy/migration/majo-windows.zip"
+          Set-Location tools/updater
+          go test -timeout 6m -count=1 -run '^TestOriginalLauncher$' -v .
 
   deploy:
     name: Publish game to GitHub Pages

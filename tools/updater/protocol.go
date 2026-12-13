@@ -31,7 +31,7 @@ var embeddedKey []byte
 //go:embed build.txt
 var embeddedBuild string
 
-const channel = "https://weikezhang.cn/majo-no-tabitabi/client-update.json"
+const channel = siteRoot + "client-update-v2.json"
 const releases = "https://github.com/shoal-rat/majo-no-tabitabi/releases/download/"
 const maxFeed = 256 << 10
 
@@ -44,6 +44,8 @@ type fileSpec struct {
 	Game   map[string]string
 }
 type release struct {
+	Route  string
+	Kind   string
 	Serial int
 	Tag    string
 	Files  map[string]fileSpec
@@ -73,7 +75,7 @@ func check(data []byte, key ed25519.PublicKey, target string) (release, error) {
 	var r release
 	if len(data) > maxFeed || json.Unmarshal(data, &f) != nil || len(key) != ed25519.PublicKeySize ||
 		!ed25519.Verify(key, f.Data, f.Signature) || json.Unmarshal(f.Data, &r) != nil ||
-		!tagPattern.MatchString(r.Tag) || r.Serial < 1 {
+		!tagPattern.MatchString(r.Tag) || r.Serial < 1 || r.Kind != "" || (r.Route != "" && !digest(r.Route)) {
 		return release{}, invalid
 	}
 	item := r.Files[target]
@@ -93,7 +95,7 @@ func allowed(u *url.URL) bool {
 		return false
 	}
 	switch u.Host {
-	case "weikezhang.cn", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
+	case "weikezhang.cn", "github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
 		return true
 	}
 	return false

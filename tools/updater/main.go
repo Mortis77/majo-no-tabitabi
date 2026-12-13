@@ -28,7 +28,20 @@ type launcher struct {
 	client                *http.Client
 }
 
-func (l launcher) file(name string) string   { return filepath.Join(l.root, name) }
+// Preserve the Godot settings and startup handshake shared with v1. Keep v2's
+// private staging, state and rollback paths outside the old launcher's cleanup.
+func (l launcher) home() string {
+	if filepath.Base(l.root) == "v2" && filepath.Base(filepath.Dir(l.root)) == "desktop-v1" {
+		return filepath.Dir(l.root)
+	}
+	return l.root
+}
+func (l launcher) file(name string) string {
+	if name == "started" || name == "disabled" {
+		return filepath.Join(l.home(), name)
+	}
+	return filepath.Join(l.root, name)
+}
 func (l launcher) version(serial int) string { return l.file(fmt.Sprintf("build-%d", serial)) }
 func (l launcher) disabled() bool            { _, err := os.Stat(l.file("disabled")); return !os.IsNotExist(err) }
 func write(path string, data []byte) error {
@@ -46,7 +59,28 @@ func write(path string, data []byte) error {
 	}
 	return os.Rename(f.Name(), path)
 }
-func (l launcher) report(text string) { _ = write(l.file("status"), []byte(text)) }
+func (l launcher) report(text string) {
+	_ = write(l.file("status"), []byte(text))
+	if l.home() != l.root {
+		_ = write(filepath.Join(l.home(), "status"), []byte(text))
+	}
+}
+
+// The outer v1 may finish its own tiny channel check after v2 reports progress.
+func (l launcher) refreshStatus() {
+	if entry != "migration" {
+		return
+	}
+	home := filepath.Join(l.home(), "status")
+	b, e := os.ReadFile(l.file("status"))
+	if e != nil {
+		return
+	}
+	old, _ := os.ReadFile(home)
+	if string(old) != string(b) {
+		_ = write(home, b)
+	}
+}
 func (l launcher) save(s state) error { b, _ := json.Marshal(s); return write(l.file("state.json"), b) }
 func (l launcher) read() state {
 	var s state
@@ -108,11 +142,7 @@ func (l launcher) clean(s state) {
 
 func (l launcher) stage(ctx context.Context, floor int) (int, error) {
 	l.report("checking")
-	data, err := latest(ctx, l.client)
-	if err != nil {
-		return 0, fmt.Errorf("offline: %w", err)
-	}
-	r, err := check(data, l.key, l.target)
+	data, r, err := l.resolve(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -128,19 +158,31 @@ func (l launcher) stage(ctx context.Context, floor int) (int, error) {
 		}
 	}
 	archive := l.file(name)
-	address := releases + r.Tag + "/majo-" + l.target + ".zip"
-	if err = download(ctx, l.client, address, archive, item, l.report); err != nil {
-		return 0, err
-	}
-	l.report("downloading 100")
 	dir, err := os.MkdirTemp(l.root, "stage-")
 	if err != nil {
 		return 0, err
 	}
 	defer os.RemoveAll(dir)
-	if err = extract(ctx, archive, filepath.Join(dir, "game"), l.target, item); err != nil {
-		return 0, err
+	game := filepath.Join(dir, "game")
+	if err = l.fast(ctx, r, game); err != nil {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		if err = os.RemoveAll(game); err != nil {
+			return 0, err
+		}
+		address := releases + r.Tag + "/majo-" + l.target + ".zip"
+		if err = download(ctx, l.client, address, archive, item, l.report); err != nil {
+			return 0, err
+		}
+		if err = extract(ctx, archive, game, l.target, item); err != nil {
+			return 0, err
+		}
+		if err = verifyTree(game, item); err != nil {
+			return 0, err
+		}
 	}
+	l.report("downloading 100")
 	if err = os.WriteFile(filepath.Join(dir, "manifest"), data, 0600); err != nil {
 		return 0, err
 	}
@@ -151,6 +193,7 @@ func (l launcher) stage(ctx context.Context, floor int) (int, error) {
 		return 0, err
 	}
 	os.Remove(archive)
+	os.RemoveAll(l.file("blocks"))
 	return r.Serial, nil
 }
 
@@ -190,7 +233,7 @@ func (l launcher) started() bool {
 func (l launcher) start(binary string, args []string) (*exec.Cmd, error) {
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = filepath.Dir(binary)
-	cmd.Env = append(os.Environ(), "MAJO_UPDATE_HOME="+l.root)
+	cmd.Env = append(os.Environ(), "MAJO_UPDATE_HOME="+l.home())
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd, cmd.Start()
 }
@@ -251,6 +294,7 @@ func (l launcher) launch(args []string) int {
 					if !confirmed {
 						continue
 					}
+					l.refreshStatus()
 					if l.disabled() {
 						if stop != nil {
 							stop()
@@ -325,7 +369,14 @@ func plain(binary string, args []string) int {
 	cmd.Env = append(os.Environ(), "MAJO_UPDATE_HOME=")
 	return exitCode(cmd.Run())
 }
+
+// Set only when building the signed v1 migration package.
+var entry = "desktop"
+
 func run() int {
+	if entry == "migration" {
+		return migrate(os.Args[1:])
+	}
 	path, err := os.Executable()
 	if err != nil {
 		return 1
@@ -363,6 +414,10 @@ func run() int {
 	build, err := strconv.Atoi(strings.TrimSpace(embeddedBuild))
 	if err != nil || build < 1 {
 		return 1
+	}
+	root = filepath.Join(root, "v2")
+	if os.MkdirAll(root, 0700) != nil {
+		return plain(bundled, args)
 	}
 	l := launcher{root, bundled, platform(), build, publicKey(), httpClient()}
 	return l.launch(args)

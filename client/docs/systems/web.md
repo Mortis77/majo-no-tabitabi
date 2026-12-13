@@ -68,5 +68,6 @@ The HTML pins each plan's SHA-256. The browser checks the plan, verifies every c
 piece, checks offsets, and verifies all consecutive 4 MiB output slices before offering the file.
 The Web cache is the same one used by the game. Installer-only blocks use a separate versioned cache.
 Remote storage policy or a full disk can prevent reuse. A failed transfer never triggers another
-full-package download without user action. The existing desktop launcher continues to use signed
-full archives from GitHub with HTTP Range resume. Use the site downloader for another route.
+full-package download without user action. Desktop auto-update uses the same site pieces
+with an independent signed manifest and local game file reuse. If that path fails, the desktop
+launcher can resume a full GitHub archive. See the [desktop channel](../../../tools/updater/README.md).
