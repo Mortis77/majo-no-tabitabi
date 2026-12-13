@@ -3,7 +3,7 @@
 <p align="center">免费同人冒险游戏 · <a href="docs/guide/README.md">旅行手册</a> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">网页试玩</a> · <a href="https://weikezhang.cn/majo-no-tabitabi/#download">站内加速下载</a></strong> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.2/majo-windows.zip">Windows 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.2/majo-macos.zip">macOS 下载</a> · <a href="https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-android-arm64.apk">安卓 APK</a>
+  <strong><a href="https://weikezhang.cn/majo-no-tabitabi/play/">网页试玩</a> · <a href="https://weikezhang.cn/majo-no-tabitabi/#download">站内加速下载</a></strong> · Windows / macOS / Android
 </p>
 
 <p align="center">
@@ -55,7 +55,7 @@
 <details>
 <summary>网页加载、安装和旧版存档</summary>
 
-- **下载慢或经常中断**时，打开[站内加速下载](https://weikezhang.cn/majo-no-tabitabi/#download)，选择对应平台。站内下载会并行获取分块，校验通过后再保存。用试玩时的同一浏览器可以复用缓存。空间不足或浏览器限制缓存时，也可切换到 GitHub 直链。
+- **[下载客户端](https://weikezhang.cn/majo-no-tabitabi/#download)** 时，选择平台就会开始加速下载，校验通过后再保存。用试玩时的同一浏览器可以复用缓存。下载中断后，点「继续下载」即可。
 - **网页**需要支持 WebGL 2 的浏览器。首次加载约 479 MiB，建议使用 Wi-Fi。断线后可复用已校验的资源。继续游戏时请用同一浏览器和站点地址。触屏请横握设备。
 - **安卓预览版**（约 529 MiB）支持 ARM64、Android 7.0 及以上，需要 OpenGL ES 3。横屏游玩。更新时请手动覆盖安装，卸载或清除应用数据会丢失存档。[校验 APK 的 SHA-256](https://github.com/shoal-rat/majo-no-tabitabi/releases/download/client-v0.3.1-atelier.1/majo-android-arm64.apk.sha256)
 - **Windows** 完整解压后运行最外层的 `majo-client.exe`。程序未签名。

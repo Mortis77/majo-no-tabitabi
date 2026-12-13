@@ -45,20 +45,15 @@
 <dialog aria-labelledby="choose">
  <form method="dialog"><button aria-label="{{close}}" autofocus>×</button></form>
  <h2 id="choose">{{choose}}</h2>
- <fieldset id="routes" hidden>
-  <legend>{{route}}</legend>
-  <label><input id="fast" type="radio" name="route" checked><span>{{fast}}</span></label>
-  <label><input id="github" type="radio" name="route"><span>{{direct}}</span></label>
- </fieldset>
  <div class="builds">
  <a class="file" data-sha="{{windowsSha}}" data-plan="{{windowsPlan}}" href="{{windows}}"><span>Windows<small>{{win}}</small></span><span>{{windowsSize}} <svg><use href="#drop"/></svg></span></a>
  <a class="file" data-sha="{{macosSha}}" data-plan="{{macosPlan}}" href="{{macos}}"><span>macOS<small>{{mac}}</small></span><span>{{macosSize}} <svg><use href="#drop"/></svg></span></a>
  <a class="file android" title="{{android}} {{androidVersion}}" data-sha="{{androidSha}}" data-plan="{{androidPlan}}" href="{{androidUrl}}"><span>{{android}}<small>{{androidSpec}}</small></span><span>{{androidSize}} <svg><use href="#drop"/></svg></span></a>
  </div>
- <section id="transfer" hidden data-pause="{{pause}}" data-resume="{{resume}}" data-paused="{{paused}}" data-start="{{preparing}}" data-cached="{{cached}}" data-check="{{verify}}" data-fail="{{failed}}" data-ok="{{done}}">
+ <section id="transfer" hidden data-pause="{{pause}}" data-resume="{{resume}}" data-paused="{{paused}}" data-start="{{preparing}}" data-cached="{{cached}}" data-check="{{verify}}" data-fail="{{failed}}" data-ok="{{done}}" data-backup="{{backup}}">
   <output id="transfer-info" aria-live="off"></output>
   <progress id="transfer-meter" aria-label="{{progress}}" value="0" max="1"></progress>
-  <div><button id="pause-transfer" type="button">{{pause}}</button><a id="save-file" hidden>{{saveAgain}}</a><a id="direct-file">{{switchDirect}}</a></div>
+  <div><button id="pause-transfer" type="button">{{pause}}</button><a id="save-file" hidden>{{saveAgain}}</a></div>
  </section>
  <p class="updates">{{androidNotice}}</p>
  <p>{{updates}}</p>
