@@ -16,6 +16,8 @@ extends Node
 
 const GAP := 20.0   # seconds between two cards (tests: --tipGap=n)
 
+const FLIGHT_LESSONS := ["broom_call", "broom_climb", "boost", "empty", "dive", "land", "rings"]
+
 var beats: Array = []
 var s := {"play_t": 0.0, "walk_t": 0.0, "broom_t": 0.0, "broom_total": 0.0, "road_t": 0.0, "respawned": false,
 	"look_acc": 0.0, "gap_t": 8.0, "cur": null, "cur_t": 0.0, "skip": null, "scan_t": 0.0, "at": 0.0}
@@ -269,6 +271,15 @@ func _want() -> bool:
 	return hints != false and str(G.params.get("lessons", "")) != "0"
 
 
+# Keep interrupted lessons available when the player next has control of the broom.
+static func _flight_paused(id: String) -> bool:
+	if id not in FLIGHT_LESSONS:
+		return false
+	var p = P()
+	var bells = G.sys("windbells")
+	return p != null and (p.wind_landing or (bells != null and bells.locked_at(p.pos) >= 0))
+
+
 func _busy() -> bool:
 	if G.mode != "play":
 		return true
@@ -309,7 +320,7 @@ func _process(dt: float) -> void:
 				_mark(b, "known")
 	var cur = s.cur
 	if cur:
-		if _busy():
+		if _busy() or _flight_paused(cur.id):
 			var ui = G.sys("ui")
 			if ui:
 				ui.coach({})
@@ -334,7 +345,7 @@ func _process(dt: float) -> void:
 			continue
 		if n.get("calm", false) and in_combat():
 			continue
-		if not _safe(n.ctx):
+		if not _safe(n.ctx) or _flight_paused(n.id):
 			continue
 		s.cur = n
 		s.cur_t = 0.0

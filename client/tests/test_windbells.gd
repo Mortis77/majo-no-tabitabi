@@ -115,12 +115,20 @@ func _flight() -> void:
 	P.teleport(Vector3(1230, 76, -130), false)
 	t.ok(P.mount_broom(), "free flight outside the boundary")
 	var hp: float = P.hp
+	var notes = g.sys("onboarding")
+	for beat in notes.beats:
+		if beat.id == "dive":
+			notes.s.cur = beat
+			break
+	t.eq(notes.state.cur, "dive", "dive card is open on approach")
 	P.teleport(p + Vector3.UP * 41.0, false)
 	await _ticks(3)
 	t.ok(P.wind_landing and P.gliding and not P.on_broom and not P.broom.active, "the return wind catches a rider without wings")
 	t.ok(not P.mount_broom() and not B._enabled(0, 0), "cannot remount or take a letter in midair")
 	await t.frames(3)
 	t.ok(B._wind.visible and not P._wings.visible and not P.ability("wings"), "the ward lifts her without opening personal wings")
+	t.ok(notes.state.cur == null and not sv.flag("tip_dive"), "catching the rider postpones the dive card without completing it")
+	t.ok(notes._flight_paused("broom_call") and not notes._flight_paused("map"), "only flight lessons are suspended")
 	var ui = g.sys("ui")
 	var vitals: Dictionary = ui.model.vitals()
 	t.ok(vitals.wind_landing and vitals.broom_locked, "HUD distinguishes the return wind from a player glide")
@@ -139,6 +147,7 @@ func _flight() -> void:
 	t.ok(not P.on_broom and not B.guidance().is_empty(), "broom key stays blocked with an on-foot destination")
 	P.teleport(Vector3(1250, 50, -120))
 	t.ok(B.guidance().is_empty() and P.mount_broom(), "leaving without ringing restores flight outside only")
+	t.ok(not notes._flight_paused("dive"), "flight lessons resume outside")
 	P.dismount_broom()
 
 
