@@ -20,8 +20,17 @@
   <path d="m47 14-6 27-16 17 6-27z"/><path fill="currentColor" d="M47 14 36 36l-5-5Z M25 58l11-22 5 5Z"/>
  </symbol>
 </svg>
-<div class="sky" aria-hidden="true"></div>
-<header><svg aria-hidden="true"><use href="#compass"/></svg>{{series}}</header>
+<div class="sky" aria-hidden="true">
+ <video muted loop playsinline preload="none" poster="./sea.webp" data-src="./sea-flight.mp4" disablepictureinpicture></video>
+</div>
+<header><svg aria-hidden="true"><use href="#compass"/></svg>{{series}}
+ <button class="motion" type="button" data-play="{{playFilm}}" data-pause="{{pauseFilm}}" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+   <path class="start" fill="currentColor" stroke="none" d="M7 4.5 19 12 7 19.5Z"/>
+   <path class="pause" stroke-width="3" d="M8.5 5.5v13m7-13v13"/>
+  </svg>
+ </button>
+</header>
 <main>
  <h1>{{title}}</h1>
  <div class="subtitle"><span></span><svg><use href="#star"/></svg>{{subtitle}}<svg><use href="#star"/></svg><span></span></div>
@@ -49,6 +58,7 @@ if (dialog.showModal) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     dialog.showModal();
+    syncFilm();
   });
   dialog.addEventListener('click', e => {
     if (e.target !== dialog) return;
@@ -56,6 +66,47 @@ if (dialog.showModal) {
     if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) dialog.close();
   });
 }
+// Keep the full still on slow connections, when motion is reduced, or if playback fails.
+const film = document.querySelector('.sky video');
+const motion = document.querySelector('.motion');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const connection = navigator.connection;
+let requested = !reduced.matches && !connection?.saveData && !['2g', 'slow-2g'].includes(connection?.effectiveType);
+function syncFilm() {
+  const running = requested && !document.hidden && !dialog.open;
+  motion.classList.toggle('running', running);
+  motion.title = running ? motion.dataset.pause : motion.dataset.play;
+  motion.setAttribute('aria-label', motion.title);
+  if (!running) {
+    film.pause();
+    return;
+  }
+  if (!film.src) film.src = film.dataset.src;
+  film.muted = true;
+  film.play().catch(error => {
+    if (error.name === 'AbortError') return;
+    requested = false;
+    syncFilm();
+  });
+}
+motion.hidden = false;
+motion.addEventListener('click', () => {
+  requested = !requested;
+  syncFilm();
+});
+film.addEventListener('error', () => {
+  requested = false;
+  film.hidden = motion.hidden = true;
+});
+reduced.addEventListener('change', () => {
+  if (reduced.matches) {
+    requested = false;
+    syncFilm();
+  }
+});
+dialog.addEventListener('close', syncFilm);
+document.addEventListener('visibilitychange', syncFilm);
+syncFilm();
 </script>
 </body>
 </html>

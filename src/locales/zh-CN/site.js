@@ -4,6 +4,7 @@ export default {
   intro: '骑上扫帚，从故乡飞向云海那一边。',
   loading: '首次试玩约需 {size}，建议连接 Wi-Fi',
   edition: '非官方 · 非营利同人游戏', version: '试玩版',
+  playFilm: '开启背景动画', pauseFilm: '暂停背景动画',
   choose: '选择客户端', close: '关闭',
   mac: 'Apple 芯片和 Intel', win: '64 位',
   updates: '0.1.0 玩家请重新下载一次，原有存档可继续使用。新版会在后台下载更新，下次启动生效，可在设置中关闭。',
