@@ -70,6 +70,7 @@ uniform sampler2D look_noise : filter_linear_mipmap, repeat_enable;
 
 varying vec3 v_wp;
 varying float v_t;
+varying float v_fold;
 varying vec3 v_col;
 varying vec3 v_glow;
 varying float v_tk;   // the back-lit translucency share (web vGTrans)
@@ -160,6 +161,7 @@ float g_ground(vec2 p, float dry) {
 }
 
 void vertex() {
+	v_fold = 0.0;
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	// one patch mesh, eight layouts: the cell's hash turns it by quarter turns and mirrors it (no visible rows)
 	float ch = fract(sin(dot(floor(origin.xz / cell + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
@@ -475,7 +477,8 @@ void vertex() {
 					float th = th0 + TAU * (k + 0.5 * l * sa.y) / nn + 0.3 * (fract(hh * 7.0 + k * 0.618) - 0.5) / nn;
 					float rr = r * R * wake_k * step(k, nn - 0.5) * (0.88 + 0.24 * fract(hh * 13.0 + k * 0.37));
 					vec3 rd = ft * cos(th) + fb * sin(th);
-					float fold = (1.0 - far_k) * CUSTOM1.w * CUSTOM1.w * 0.19;
+					float fold = (1.0 - 0.67 * far_k) * CUSTOM1.w * CUSTOM1.w * 0.19;
+					fold += 0.086 * sin(k * 2.39 + hh * 6.28) * r * r;
 					float lift = cup * r * r + 0.2 * fract(hh * 3.1 + k * 0.41) * r + fold;
 					p += rd * rr + fn * lift * R * wake_k * step(k, nn - 0.5);
 					nrm = normalize(fn - rd * 2.0 * cup * r - cross(fn, rd) * CUSTOM1.w * 0.46);
@@ -486,7 +489,7 @@ void vertex() {
 					tk = 0.9;
 				} else {
 					float rim = CUSTOM1.w, e = CUSTOM2.w;
-					float th = th0 + TAU * e / (mesh_rays > 6.5 ? 5.0 : 3.0);
+					float th = th0 + TAU * e / (mesh_rays > 6.5 ? 7.0 : 4.0);
 					vec3 rd = ft * cos(th) + fb * sin(th);
 					float rc_ = sb.y * R * rim;
 					p += rd * rc_ + fn * (cup * R * sb.y * sb.y * rim + sb.z * R * (1.0 - rim) + 0.004);
@@ -588,9 +591,17 @@ void vertex() {
 		// widest halfway (web ricePlant.js blade: base, the arc at 48 %, the tip)
 		float taper = stem > 0.5 ? (1.0 - 0.45 * t) * (1.0 + 1.1 * smoothstep(0.62, 0.8, t) * (1.0 - 0.6 * t))
 			: rice > 0.5 ? 0.45 + 2.2 * t * (1.0 - t) : abs(UV.x);   // grass: the web's level widths
-		float close_blade = (1.0 - smoothstep(3.1, 9.0, d)) * (1.0 - rice);
+		float close_blade = (1.0 - smoothstep(3.7, 15.0, d)) * (1.0 - rice);
+		// Distinct curved tips and a slight twist keep adjacent blades
+		// from folding into parallel planes. Anchor the roots and retain
+		// the length-conserving arc under foot / broom pressure.
+		float curl = (0.35 + lean_h) * t * t * (1.0 - flat_k) * close_blade;
+		dsp += sidev * (width_h - 0.5) * curl * len * 0.23;
+		dsp += fwd * curl * len * t * 0.092;
+		v_fold = UV.x;
 		float twist = close_blade * t * (0.86 * lean_h - 0.43);
-		vec2 edge = sidev + fwd * twist;
+		vec2 edge = normalize(sidev + fwd * (twist + 0.32 * curl));
+		w *= 1.0 - 0.17 * close_blade * (1.0 - basal);
 		p.xz += edge * side * w * taper;
 		// The innermost ring has a longitudinal fold. Keep its ridge rooted.
 		p.xz += fwd * close_blade * w * 0.39 * (1.0 - abs(side)) * sin(PI * t);
@@ -726,6 +737,14 @@ void fragment() {
 	// normal round on back faces of a double-sided surface, which left every blade seen from behind in its own shade
 	NORMAL = FRONT_FACING ? NORMAL : -NORMAL;
 	ALBEDO = v_col;
+	if (!flowers && v_glow.x < 0.5 && -VERTEX.z < 12.0) {
+		float z = abs(v_fold);
+		float aa = max(fwidth(v_fold), 0.018);
+		float rib = 1.0 - smoothstep(0.012, aa + 0.038, z);
+		float edge = smoothstep(0.53, 0.92, z);
+		float f = (1.0 - smoothstep(2.8, 12.0, -VERTEX.z)) * (1.0 - smoothstep(0.11, 0.53, aa));
+		ALBEDO *= 1.0 + (0.122 * rib + 0.087 * edge - 0.037) * f;
+	}
 	if (flowers)
 		EMISSION = v_glow;   // the night petals' moonlit glow (web vGGlow)
 	ROUGHNESS = 1.0;

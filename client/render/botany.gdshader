@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 
 #include "res://render/look.gdshaderinc"
+#include "res://render/botanical_lod.gdshaderinc"
 
 #include "res://render/meadow.gdshaderinc"
 #include "res://render/marks.gdshaderinc"
@@ -15,6 +16,7 @@ uniform float height = 6.0;
 uniform int season_kind = 2;
 uniform float season_hue = 0.5;
 uniform bool site = false;
+uniform bool floating = false;
 varying vec3 pigment;
 varying vec3 wp;
 varying float soft;
@@ -27,7 +29,8 @@ void vertex() {
 	volume_n = MODELVIEW_NORMAL_MATRIX * NORMAL;
 	vec3 org = MODEL_MATRIX[3].xyz;
 	float cam_dist = length(CAMERA_POSITION_WORLD - org);
-	float keep = 1.0 - smoothstep(0.57 * reach, reach, cam_dist);
+	float d = botanical_distance(CAMERA_POSITION_WORLD - org, MODEL_MATRIX[1].xyz, season_kind);
+	float keep = 1.0 - smoothstep(0.71, 1.0, d / reach);
 	float seed = CUSTOM0.w;
 	bool herb = season_kind >= 5;
 	bool leaf = UV.x < 0.5;
@@ -54,7 +57,7 @@ void vertex() {
 		} else {
 			bool tree = season_kind == 2;
 			float bare = tree ? clamp((w - th * 0.35) * 3.0, 0.0, 1.0) : w;
-			if (season_kind > 1 && seed < bare * (tree ? 0.93 : 0.3)) keep = 0.0;
+			if (season_kind > 1 && season_kind != 4 && soft > 0.5 && seed < bare * (tree ? 0.93 : 0.3)) keep = 0.0;
 			if (leaf && season_kind > 1) {
 				float t = clamp(season_hue * 0.6 + (th - 0.5) * 0.7 + (seed - 0.5) * 0.18 + 0.2, 0.0, 1.0);
 				vec3 pal = mix(vec3(0.71,0.58,0.05), vec3(0.61,0.085,0.023), t);
@@ -82,9 +85,15 @@ void vertex() {
 		float wave = sin(dot(wp.xz, vec2(0.51,0.27)) - t * 2.22 + wp.y * 0.36);
 		float flutter = sin(dot(wp, vec3(3.9,1.1,2.4)) - t * 5.4);
 		float amp = (herb ? 0.092 * h * h : 0.058 * h) * mv_wind.z * keep;
+		if (season_kind == 4) amp *= 0.16;
+		if (!herb) amp *= soft * min(length(MODEL_MATRIX[1].xyz), 1.0);
 		vec3 move = vec3(mv_wind.x, 0.0, mv_wind.y) * amp * (0.63 + 0.55 * wave + 0.18 * flutter);
 		move.y = flutter * amp * (herb ? 0.035 : 0.21);
-		if (herb || season_kind == 3) {
+		if (!herb) move += botanical_sway(org, VERTEX.y, length(MODEL_MATRIX[1].xyz));
+		if (floating) {
+			float phase = dot(org.xz, vec2(0.87, 1.13)) - 1.45 * t;
+			move = vec3(0.007 * sin(phase), 0.004 * cos(phase), 0.004 * sin(phase * 0.91)) * mv_wind.z;
+		} else if (herb || season_kind == 3) {
 			vec3 response = meadow_contact(org.xz, org.y);
 			response.xy += pressure.xy;
 			response.xy /= max(1.0, length(response.xy));
@@ -107,7 +116,7 @@ void fragment() {
 	if (leaf_uv.x > 0.0 && -VERTEX.z < 15.0) {
 		float x = leaf_uv.x;
 		float y = abs(leaf_uv.y);
-		float f = 1.0 - smoothstep(3.0, 15.0, -VERTEX.z);
+		float f = (1.0 - smoothstep(3.0, 15.0, -VERTEX.z)) * (1.0 - smoothstep(0.08, 0.34, fwidth(x)));
 		float rib = 1.0 - smoothstep(0.013, 0.053, y);
 		float branch = abs(fract(x * 5.7 - y * 0.68 + leaf_uv.y * 0.14) - 0.5);
 		float veins = (1.0 - smoothstep(0.002, 0.068, branch)) * (1.0 - y);

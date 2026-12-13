@@ -41,7 +41,7 @@ uniform vec2 card_near = vec2(1.5, 3.5);         // its flowers appear from x to
 uniform float card_crop = 0.55;                  // the share of the card's height drawn, from its top (the heads crowd it; the stems' feet go)
 uniform vec4 card_keep = vec4(0.4, 0.4, 0.4, 0.15);   // the share of clumps that carry a bunch card, per flower: the bands'
                                                        // cores dense, the pale daisies between them loose
-uniform float ring_far = 5.0;                    // m: farther, a head is one fan from its centre (fewer, larger tris)
+uniform float ring_far = 7.5;                    // m: farther, a head is one fan from its centre (fewer, larger tris)
 uniform vec3 thin = vec3(25.0, 45.0, 0.6);       // far clumps thin out from x to y m down to the share z (the grown heads still close the sea)
 uniform vec4 bed = vec4(1.3, 0.28, 1.3, 0.45);   // the bed of heads: its tile (m), under the stem top (m), × far, the least angle
                                                   // it is seen at (rad: a lower eye tips its far side up toward the camera)
@@ -159,11 +159,12 @@ void vertex() {
 		float cup = f_shape.y * pow(rho, f_shape.z) + f_shape.w * (1.0 - smoothstep(0.0, 0.42, rho));
 		float slope = f_shape.y * f_shape.z * pow(max(rho, 1e-3), f_shape.z - 1.0);
 		vec2 g = d / max(length(d), 1e-3) * slope;
-		// The ten spokes of the living primary flower lift at alternating
-		// seams. Preserve the spent, scripted star on the grey return.
-		if (f_id == 0 && !f_spent && f_dist < ring_far && rho > 0.01) {
+		// Alternate the rim of each living cup, keeping the ten primary
+		// spokes intact for the scripted star on the grey return.
+		if (!f_spent && f_dist < ring_far && rho > 0.01) {
 			float a = atan(d.y, d.x);
-			float fold = cos(a * 5.0) * (1.0 - smoothstep(2.5, ring_far, f_dist));
+			float lobes = f_id == 0 ? 5.0 : (f_id == 1 ? 4.0 : 3.0);
+			float fold = cos(a * lobes + 0.32 * float(f_id)) * (1.0 - smoothstep(2.5, ring_far, f_dist));
 			cup += (fold * 0.119 + 0.041) * rho * rho;
 			g += d * 0.23 * fold;
 		}

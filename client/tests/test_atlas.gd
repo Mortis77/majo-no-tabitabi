@@ -89,8 +89,7 @@ func _plants(t, world, low: bool) -> void:
 	var far: Array = world._build_tile(14, 9, 1, world._version)
 	t.ok(far[6].is_empty(), "coarse tile never carries herbs")
 	if low:
-		t.ok(groups.is_empty() and world.understory._fields.is_empty(), "low omits map and prototypes")
-		return
+		t.ok(world.understory._material.get_shader_parameter("reach") <= 30.0, "compact ground cover radius")
 	t.eq(groups.size(), 96, "six types in sixteen subcells")
 	var verts: PackedVector3Array = built[4][Mesh.ARRAY_VERTEX]
 	t.ok(groups == world.understory.scatter(14, 9, verts), "stable after streaming")
@@ -167,7 +166,7 @@ func run(t) -> void:
 	for k in 10:
 		t.ok(_valid(Shop.new().make(k)), "street kit %d" % k)
 	var corolla := preload("res://systems/look/flower_sea.gd").head_mesh()
-	t.eq(corolla.surface_get_array_index_len(0), 315, "both flower states share 105 triangles")
+	t.eq(corolla.surface_get_array_index_len(0), 360, "both flower states share 120 triangles")
 	var uv: PackedVector2Array = corolla.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
 	var petals := 0
 	for i in range(11, 21):

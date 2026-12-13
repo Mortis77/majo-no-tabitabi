@@ -56,8 +56,8 @@ falloff. Coarser LODs release the layer. Close plants do not cast shadows.
 
 | Detail | High | Medium | Low |
 | --- | --- | --- | --- |
-| Initial sample probability before habitat tests | 0.56 | 0.32 | 0 |
-| Plant fade ends | 76 m | 49 m | off |
+| Initial sample probability before habitat tests | 0.56 | 0.32 | 0.074 |
+| Plant fade ends | 76 m | 49 m | 28 m |
 | Street fittings, before batch radius | 112 m | 76 m | off |
 | Country meshes | 45 | 45 | 7 major silhouettes |
 | Gorge sides per pillar | 11 | 9 | 7 |

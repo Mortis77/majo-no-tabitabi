@@ -12,7 +12,7 @@ See [Close foliage and meadow contact](botany.md) for the near plants, branch ge
 
 - In `systems/world/canopy.gd` every eligible tree batch shares its original transform, colour and custom data with a
   distant MultiMesh. Each crown is built once per species from its centre, radii and trunk width. The new meshes
-  use a triangular trunk and either three tapered tiers or four overlapping leaf masses. The silhouette stays
+  use a triangular trunk and four tapered tiers or four species-shaped overlapping leaf masses. The silhouette stays
   three-dimensional when flying. Wind, the seasonal map, sky lighting and aerial perspective also reach this tier.
 - The far batch becomes a visibility parent at the horizontal batch radius plus the larger of 186 m and the tree
   shadow gate plus 42 m. It fades its children over a 26 m margin. Far trees cast no shadows. The outer cutoff

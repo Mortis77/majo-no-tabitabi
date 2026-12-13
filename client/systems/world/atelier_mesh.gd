@@ -163,13 +163,28 @@ func lamp(p: Vector3, s: float) -> void:
 
 
 func leaf(p: Vector3, d: Vector3, width: float, col: Color, facing := F) -> void:
-	var x := d.cross(facing).normalized() * width
-	if x.length_squared() < 1e-8:
-		return
-	var ridge := facing * width * 0.42
+	var across := d.cross(facing).normalized()
+	if across.length_squared() < 1e-8:
+		across = d.cross(U if absf(d.normalized().y) < 0.95 else R).normalized()
+	var n := across.cross(d).normalized()
+	var x := across * width
+	var ridge := n * width * 0.32
+	# Share the midrib and shade each hem separately. The margin turns
+	# back at the shoulder to keep the outline rounded along the street.
+	var i := _p.size()
+	point(p, n, col.darkened(0.24), GREEN, 0.0)
+	point(p + d * 0.46 + ridge, n, col.lightened(0.06), GREEN, 0.42)
+	point(p + d - ridge * 0.28, n, col.lightened(0.17), GREEN, 0.82)
 	for s in [-1.0, 1.0]:
+		var j := _p.size()
 		var side: Vector3 = x * s
-		face(p, p + d * 0.35 + side, p + d, p + d * 0.53 + ridge, col, GREEN, 0.0, 0.8)
+		var norm := (n + across * float(s) * 0.58).normalized()
+		point(p + d * 0.33 + side, norm, col.darkened(0.08), GREEN, 0.29)
+		point(p + d * 0.71 + side * 0.79 + ridge * 0.41, norm, col, GREEN, 0.64)
+		if s < 0.0:
+			_tri.append_array(PackedInt32Array([i,j,i+1, i+1,j,j+1, i+1,j+1,i+2]))
+		else:
+			_tri.append_array(PackedInt32Array([i,i+1,j, i+1,j+1,j, i+1,i+2,j+1]))
 
 
 func flowers(p: Vector3, s: float, seed: int, tint: Color) -> void:
@@ -182,10 +197,23 @@ func flowers(p: Vector3, s: float, seed: int, tint: Color) -> void:
 		var c := p + (d * 0.14 + U * (0.27 + 0.06 * sin(seed + 51.0 * j))) * s
 		var axis := (U * 0.72 + d).normalized()
 		var frame := axis_basis(axis)
+		# Slim crossed stalks avoid six hidden faces per planter stem.
+		for v in [R, F]:
+			var w: Vector3 = v * 0.005 * s
+			face(p - w, p + w, c + w, c - w, LEAF, GREEN, 0.0, 0.29)
 		for i in 5:
 			var l := frame * radial(i * TAU / 5.0 + seed)
-			leaf(c, (l + axis * 0.45) * (0.095 * s), 0.046 * s, tint if j else CREAM, axis)
-		bead(c + axis * 0.027 * s, 0.036 * s, 0.033 * s, GILT)
+			leaf(c, (l + axis * (0.38 + 0.19 * sin(i * 3.7 + j))) * (0.095 * s), 0.046 * s, tint if j else CREAM, axis)
+		# A low pollen dome aligned with the cup, with a shaded rim.
+		var mid := _p.size()
+		point(c + axis * 0.057 * s, axis, GILT.lightened(0.24), GREEN, 0.49)
+		point(c, -axis, GILT.darkened(0.23), GREEN, 0.28)
+		for i in 6:
+			var dir := frame * radial(i * TAU / 6.0)
+			point(c + (axis * 0.029 + dir * 0.036) * s, dir, GILT, GREEN, 0.37)
+			var a := mid + 2 + i
+			var b := mid + 2 + (i + 1) % 6
+			_tri.append_array(PackedInt32Array([mid,b,a, mid+1,a,b]))
 
 
 func ivy(p: Vector3, length: float, seed: int, out := F) -> void:
@@ -198,6 +226,9 @@ func ivy(p: Vector3, length: float, seed: int, out := F) -> void:
 		path.append(q)
 		var d := r * (0.19 if i % 2 else -0.19) - U * 0.21 + out * 0.115
 		leaf(q, d * (1.4 - 0.63 * t), 0.125 - t * 0.028, MOSS if i % 3 else LEAF, out)
+		if i % 3 == 1:
+			var branch := q + r * (0.074 if i % 2 else -0.074) + out * 0.044
+			leaf(branch, d * 0.69 + r * 0.14, 0.068, LIME, out)
 		if (i + seed) % 4 == 0:
 			bead(q + out * 0.11, 0.057, 0.084, Color("b18bd8"))
 	cord(path, 0.019, MOSS, BASE, 4)

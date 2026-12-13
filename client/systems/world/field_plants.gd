@@ -26,7 +26,9 @@ func blade(p: Vector3, dir: Vector3, h: float, r: float, w: float, tint: Color) 
 	var b := p + dir * r * 0.34 + U * h * 0.69
 	var end := p + dir * r + U * h
 	var rib := b + U * w * 0.56
-	face(p - edge * 0.12, p + edge * 0.12, b + edge, b - edge, tint.lerp(SHADE, 0.47))
+	var base := tint.lerp(SHADE, 0.46)
+	face(p - edge * 0.12, p, rib, b - edge, base)
+	face(p, p + edge * 0.12, b + edge, rib, base.lightened(0.071))
 	face(b - edge, rib, end, b.lerp(end, 0.58) - edge * 0.59, tint)
 	face(rib, b + edge, b.lerp(end, 0.58) + edge * 0.59, end, tint.lightened(0.13))
 
@@ -48,7 +50,10 @@ func umbel() -> void:
 		var d := radial(j * 2.4)
 		var base := d * 0.079 - U * 0.04
 		var p := base + d * (0.18 + 0.13 * sin(j * 4.8)) + U * (0.59 + 0.14 * sin(j * 2.2))
-		stalk(base, p, 0.012, LEAF)
+		var neck := base.lerp(p, 0.61) + U.cross(d) * 0.038
+		stalk(base, neck, 0.012, LEAF)
+		stalk(neck, p, 0.009, LEAF)
+		leaf(neck, d * 0.137 + U * 0.11, 0.054, SEDGE, U)
 		for k in 5:
 			var dir := radial(k * TAU / 5 + j)
 			var side := U.cross(dir) * 0.042
@@ -79,7 +84,9 @@ func fern() -> void:
 				for sign_x in [-1, 1]:
 					var mid: Vector3 = (p + old) * 0.5 + side * sign_x * w * 0.72 + d * 0.056
 					var tip: Vector3 = p + side * sign_x * w + d * 0.078 + U * w * 0.31
-					face(old, mid, tip, p, c if sign_x < 0 else c.lightened(0.11))
+					var ridge := (tip + old) * 0.5 + U * 0.031
+					face(old, mid, tip, ridge, c)
+					face(old, ridge, tip, p, c.lightened(0.13))
 			old = p
 
 
@@ -93,7 +100,7 @@ func reeds() -> void:
 		var end := U * (1.08 + 0.19 * sin(i * 4.8)) + d * 0.28
 		stalk(d * 0.13 - U * 0.07, end + U * 0.21, 0.014, LEAF)
 		lathe(end, PackedVector2Array([Vector2(0.014, -0.02), Vector2(0.04, 0.02),
-			Vector2(0.038, 0.16), Vector2(0.011, 0.19)]), Color("b86132"), 5)
+			Vector2(0.038, 0.16), Vector2(0.011, 0.19)]), Color("b86132"), 8)
 
 
 func thrift() -> void:
@@ -105,7 +112,7 @@ func thrift() -> void:
 		var tint := ROSE if j % 3 else Color("ffd3ca")
 		lathe(p, PackedVector2Array([Vector2(0.008, -0.022), Vector2(0.069, 0.024),
 			Vector2(0.057, 0.057), Vector2(0.002, 0.072)]), tint, 6)
-		for k in 4:
+		for k in 7:
 			var dir := radial(k * 2.4 + j)
 			var b := p + dir * 0.065 + U * 0.047
 			var a := U.cross(dir) * 0.03
@@ -141,6 +148,10 @@ func spikes() -> void:
 			var base := axis_basis(axis)
 			var tint := c.lightened(j * 0.051)
 			lathe(p, PackedVector2Array([Vector2(0.012, 0.0), Vector2(w * 0.77, w),
-				Vector2(w, w * 1.73)]), tint, 5, BASE, base)
+				Vector2(w, w * 1.73)]), tint, 7, BASE, base)
 			lathe(p, PackedVector2Array([Vector2(w, w * 1.73), Vector2(w * 0.69, w * 1.52)]),
-				tint.lightened(0.42), 5, BASE, base)
+				tint.lightened(0.42), 7, BASE, base)
+			var lip := p + axis * w * 1.73
+			for q in 3:
+				var v := base * radial(q * TAU / 3.0)
+				leaf(lip + v * w * 0.78, (v * 0.53 + axis * 0.36) * w, w * 0.48, tint.lightened(0.19), axis)

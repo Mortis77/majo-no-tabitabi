@@ -30,7 +30,7 @@ const PETALS_TEX := "res://render/tex/flower_petals.png"
 const HEAD_SHADER := "res://render/flower_head.gdshader"
 const PETAL_SHADER := "res://render/flower_petal.gdshader"
 ## the clump: [segments, rotation of the polygon] per head (the shader places, sizes and tilts them)
-const HEADS := [[10, 0.0], [6, 0.4], [5, 1.1], [5, 2.3], [5, 0.7]]
+const HEADS := [[10, 0.0], [8, 0.4], [6, 1.1], [6, 2.3], [6, 0.7]]
 const RING := 0.42     # the inner ring (cup) as a fraction of the head radius
 const PETAL_LEN := 0.04
 const PETAL_W := 0.034
@@ -194,21 +194,23 @@ static func petal_mesh() -> ArrayMesh:
 	var n := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var idx := PackedInt32Array()
-	for j in 3:          # along: 0 base .. 2 tip
-		for i in 3:      # across
-			var x := (i - 1) * 0.5 * PETAL_W
-			var y := (j - 1) * 0.5 * PETAL_LEN
-			var u := float(i) / 2.0
-			var t := float(j) / 2.0
-			# cupped across, the tip curled back
-			var z := 0.22 * PETAL_W * pow(u * 2.0 - 1.0, 2.0) - 0.12 * PETAL_LEN * t * t
+	# Rolled margins with a narrow foot and a gently notched lip.
+	for j in 6:
+		var t := float(j) / 5.0
+		var width := 0.41 + 0.59 * sin(PI * (0.82 * t + 0.016))
+		for i in 5:
+			var u := float(i) / 4.0
+			var edge := u * 2.0 - 1.0
+			var x := edge * 0.5 * PETAL_W * width
+			var y := PETAL_LEN * (t - 0.5 - 0.06 * t * t * cos(edge * TAU))
+			var z := PETAL_W * edge * edge * 0.22 - PETAL_LEN * (0.21 * t * t + 0.073 * t * edge)
 			v.append(Vector3(x, y, z))
-			n.append(Vector3(-(u * 2.0 - 1.0) * 0.4, 0.25 * t, 1.0).normalized())
+			n.append(Vector3(-edge * 0.52 + t * 0.073, 0.42 * t, 1.0).normalized())
 			uv.append(Vector2(u, 1.0 - t))
-	for j in 2:
-		for i in 2:
-			var a := j * 3 + i
-			idx.append_array([a, a + 1, a + 3, a + 1, a + 4, a + 3])
+	for j in 5:
+		for i in 4:
+			var a := j * 5 + i
+			idx.append_array([a, a + 1, a + 5, a + 1, a + 6, a + 5])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
