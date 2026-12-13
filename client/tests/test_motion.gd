@@ -113,16 +113,55 @@ func _check_gestures(t) -> void:
 	var probe = load("res://tests/test_clip.gd").new()
 	probe._hsk = _a.skeleton
 	_a.skeleton.skeleton_updated.connect(probe._hsnap)
-	for state in ["listen", "shy"]:
-		_a.stop("upper", 0.1)
-		await _ticks(t, 26)
-		_a.play(state, {"restart": true, "layer": "upper"})
-		var closest := INF
-		for i in 70:
-			await t.physics_frame
-			closest = minf(closest, probe._hand_gap())
-		print("[motion] ", _a.asset_id, " ", state, " finger clearance (m) ", closest)
-		t.ok(closest >= 0.012 and closest < 0.25, state + " keeps the finger joints apart during the entire gesture")
+	var g = t.root.get_node("G")
+	var prior: String = g.mode
+	# Exercise the play layer and the dialogue path (travel motion is
+	# inactive there). The latter is the pose in c_e1_door.
+	for mode in ["play", "talk"]:
+		g.mode = mode
+		for state in ["listen", "shy", "talk", "talk_b"]:
+			_a.stop("upper", 0.1)
+			await _ticks(t, 26)
+			_a.play(state, {"restart": true, "layer": "upper"})
+			var closest := INF
+			var samples := 0
+			var relaxed := true
+			var speakers := true
+			var bend := 0.0
+			for i in 70:
+				await t.physics_frame
+				closest = minf(closest, probe._hand_gap())
+				if i < 25 or _a.upper_state != state or _a.pose._holding(0):
+					continue
+				samples += 1
+				# Read the final post-IK pose, after the wide sleeve and skirt pass.
+				var gp: Array = probe._hgp
+				var m := _a.pose
+				var hip: Vector3 = gp[m._b.hips].origin
+				for right in [true, false]:
+					var hb := m._hbR if right else m._hbL
+					var h: Vector3 = gp[hb[0]].origin
+					var e: Vector3 = gp[m._b.foreR if right else m._b.foreL].origin
+					var f: Vector3 = gp[hb[10]].origin
+					bend = maxf(bend, rad_to_deg((h - e).angle_to(f - h)))
+					if state == "shy":
+						continue
+					var active: bool = state == ("talk" if right else "talk_b")
+					var d := h - hip
+					if active:
+						speakers = speakers and d.y > 0.055 and d.z > 0.14
+					else:
+						relaxed = relaxed and absf(d.y) < 0.11 and d.z < 0.19 and d.x * (-1.0 if right else 1.0) > 0.14
+						relaxed = relaxed and f.y < h.y - 0.02 and (gp[hb[12]].origin - h).length() > 0.085
+			var tag: String = "%s %s %s" % [_a.asset_id, mode, state]
+			print("[motion] ", tag, " gap (m) ", closest, " max wrist bend (deg) ", bend, " frames ", samples)
+			t.ok(closest >= 0.012, tag + " keeps fingers apart throughout the gesture")
+			t.ok(samples > 8 and bend < 40.0, tag + " keeps the palm in line with the forearm")
+			if state == "shy":
+				t.ok(closest < 0.25, tag + " still folds both hands together")
+			else:
+				t.ok(relaxed and speakers, tag + " lowers open hands beside the hips except the speaking hand")
+	g.mode = prior
 	_a.skeleton.skeleton_updated.disconnect(probe._hsnap)
 	_a.stop("upper", 0.1)
 

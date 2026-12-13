@@ -132,6 +132,7 @@ func _build(save_info: Dictionary) -> void:
 	# foot hint and version
 	foot = U.hint_line(null, "ui.title.hint", {"up": "↑", "down": "↓", "ok": ui.input.code_label("Enter")},
 		13.0, Color(246 / 255.0, 236 / 255.0, 214 / 255.0, 0.85), false)
+	foot.visible = ui.touch == null
 	_halo_all(foot)
 	R.add_child(foot)
 	ver = U.label(R, "", "display", 13, Color(246 / 255.0, 236 / 255.0, 214 / 255.0, 0.85), 400, 0.08, true, 1.4)
@@ -196,6 +197,8 @@ func _paint_texts() -> void:
 	nm_shadow.text = nm.text
 	var v := G.t("ui.title.version", {"v": G.version})
 	var edition := "web.edition" if OS.has_feature("web") else "client.title.edition"
+	if ui.touch != null:
+		edition = "android.title"
 	if G.has_text(edition):
 		v += "　" + G.t(edition)
 	_edition_text = v
@@ -204,6 +207,7 @@ func _paint_texts() -> void:
 		_refresh_update()
 	foot = U.hint_line(foot, "ui.title.hint", {"up": "↑", "down": "↓", "ok": ui.input.code_label("Enter")},
 		13.0, Color(246 / 255.0, 236 / 255.0, 214 / 255.0, 0.85), false)
+	foot.visible = ui.touch == null
 	_halo_all(foot)
 
 

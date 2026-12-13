@@ -71,7 +71,7 @@ const WARM := Color(1.0, 0.8, 0.82)
 ## r19: the two near rings hold about a quarter fewer blades (web 104 / 80 on high, 96 / 76 on med): the broad ribbon
 ## blades (render/grass.gdshader RIBBON_NEAR) close the field with fewer of them.
 const GRASS_RINGS := {
-	"high": [[0.8, 0.0, 4.5, 76, 3, 1.0], [0.8, 3.5, 13.0, 58, 3, 1.0], [1.25, 10.0, 30.0, 56, 2, 1.9],
+	"high": [[0.8, 0.0, 4.5, 76, 4, 1.0], [0.8, 3.5, 13.0, 58, 3, 1.0], [1.25, 10.0, 30.0, 56, 2, 1.9],
 		[2.2, 24.0, 62.0, 44, 1, 2.6], [3.6, 50.0, 125.0, 26, 1, 4.2]],
 	"med": [[0.9, 0.0, 4.5, 70, 3, 1.1], [0.9, 3.5, 13.0, 54, 2, 1.1], [1.5, 9.0, 30.0, 46, 2, 2.1],
 		[2.8, 24.0, 60.0, 36, 1, 3.0], [4.2, 48.0, 100.0, 16, 1, 4.6]],
@@ -727,7 +727,7 @@ static func _head_centre(meshes: Array) -> Vector3:
 ## at 0 / .55, then the tip), UV2 = (height hash, clump hash), COLOR = (facing / TAU, lean, keep, width hashes), VERTEX.y =
 ## the blade's distance from its clump centre (web cR, 0..1) or -1 loose, -2 a loose basal leaf (web: loose and a hash
 ## over .72). The facing is the web's fountain: normalize(outward x cR x 1.6 + a random way x (.45 | 1 loose)).
-const BLADE_LEVELS := {3: [[1.0, 0.0], [0.72, 0.42], [0.4, 0.76]], 2: [[1.0, 0.0], [0.52, 0.55]], 1: [[1.0, 0.0]]}
+const BLADE_LEVELS := {4: [[0.81, 0.0], [1.0, 0.25], [0.79, 0.55], [0.38, 0.81]], 3: [[1.0, 0.0], [0.72, 0.42], [0.4, 0.76]], 2: [[1.0, 0.0], [0.52, 0.55]], 1: [[1.0, 0.0]]}
 static func grass_patch(cell: float, blades: int, segs: int, seed := 7, ridged := false) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -853,7 +853,7 @@ static func grass(field: Texture2D, field_rect: Vector4, q: Dictionary, ground_y
 		var hi := minf(float(r[2]), reach) if last else (float(r[2]) + float(used[i + 1][1])) * 0.5
 		var band_hi := 0.0 if last else maxf(float(r[2]) - float(used[i + 1][1]), 0.0)
 		var blades := maxi(4, int(float(r[3]) * dens))
-		var patch := grass_patch(cell, blades, int(r[4]), 7 + i * 13, i == 0 and tier == "high")
+		var patch := grass_patch(cell, blades, int(r[4]), 7 + i * 13, i == 0)
 		var reach_in := maxf(lo - band_lo * 0.5 - cell * 1.5, 0.0)
 		var reach_out := hi + band_hi * 0.5 + cell * 1.5
 		node.set_meta("reach", maxf(float(node.get_meta("reach", 0.0)), reach_out))
@@ -946,10 +946,11 @@ const FLOWER_RAYS := [8, 5]       # petals per head in the mesh (near, far): a h
 static func flower_patch(distant: bool) -> ArrayMesh:
 	var stems: Array = [[0.24, 0.4], [0.53, 0.57], [0.75, 0.32]] if distant else [[0.16, 0.4], [0.4, 0.31], [0.63, 0.58], [0.77, 0.71]]
 	var rays: int = FLOWER_RAYS[1 if distant else 0]
-	# a petal's outline as (r, side): near a cupped petal (5 tris), far a wedge (1 tri)
-	var outline: Array = [[0.1, 0.0], [0.95, -0.8], [0.95, 0.8]] if distant else \
-		[[0.1, 0.0], [0.5, -1.0], [0.92, -0.6], [0.92, 0.6], [0.5, 1.0]]
-	var rim_n := 3 if distant else 5
+	# Paired shoulders and a scalloped lip. Even the far spray has a
+	# shaped tip. The folds share the shader's species and contact data.
+	var outline: Array = [[0.1, 0.0], [0.72, -0.88], [1.0, 0.0], [0.72, 0.88]] if distant else \
+		[[0.09, 0.0], [0.46, -0.91], [0.81, -0.92], [1.0, -0.36], [1.0, 0.36], [0.81, 0.92], [0.46, 0.91]]
+	var rim_n := 4 if distant else 7
 	var g := {"pos": [], "c0": [], "c1": [], "c2": [], "idx": []}
 	for j in stems.size():
 		var bl := [float(stems[j][0]), float(stems[j][1]), j * 2.399 + 0.34, fmod(j * 0.373 + 0.12, 1.0)]
@@ -974,7 +975,7 @@ static func flower_patch(distant: bool) -> ArrayMesh:
 				for o: Array in outline:
 					_fp_add(g, bl, ctr, [2.0, float(k2), rank, float(o[1])], ctr, float(o[0]))
 				if distant:
-					g.idx.append_array([first, first + 1, first + 2])
+					g.idx.append_array([first, first + 1, first + 2, first, first + 2, first + 3])
 				else:
 					var rib := _fp_add(g, bl, ctr, [2.0, float(k2), rank, 0.0], ctr, 0.55)
 					for e in outline.size():

@@ -20,12 +20,10 @@ var _tier := 0
 
 
 func setup(quality: String) -> void:
-	_tier = 0 if quality == "low" else (1 if quality == "med" else 2)
-	if not _tier:
-		return
+	_tier = 1 if quality == "low" else 2 if quality == "med" else 3
 	_material = ShaderMaterial.new()
 	_material.shader = SURFACE
-	_material.set_shader_parameter("reach", 49.0 if _tier == 1 else 76.0)
+	_material.set_shader_parameter("reach", 28.0 if _tier == 1 else 49.0 if _tier == 2 else 76.0)
 	for i in TYPES:
 		_surfaces.append(Plants.new().make(i))
 
@@ -63,7 +61,7 @@ func scatter(i: int, j: int, vertices: PackedVector3Array) -> Array:
 		for u in COUNT:
 			var cell := v * COUNT + u
 			var chance := rng.randf()
-			if chance > (0.56 if _tier == 2 else 0.32):
+			if chance > (0.56 if _tier == 3 else 0.32 if _tier == 2 else 0.074):
 				continue
 			var x := off_x + u * 2 + 1
 			var q := cell + v
@@ -169,5 +167,5 @@ func attach(tile: MeshInstance3D, groups: Array) -> void:
 		m.material_override = _material
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		m.extra_cull_margin = 0.4
-		m.visibility_range_end = (52.0 if _tier == 1 else 80.0) + mm.get_aabb().size.length() * 0.5
+		m.visibility_range_end = (31.0 if _tier == 1 else 52.0 if _tier == 2 else 80.0) + mm.get_aabb().size.length() * 0.5
 		layer.add_child(m)

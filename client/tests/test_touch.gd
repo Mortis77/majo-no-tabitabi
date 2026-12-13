@@ -1,0 +1,211 @@
+extends RefCounted
+## Exercise the same screen events that the Android platform sends. No game save is used.
+const Handheld = preload("res://systems/save/handheld.gd")
+var t
+var g
+var ui
+var pad
+var inp
+
+
+func _at(local: Vector2) -> Vector2:
+	return pad.get_global_transform_with_canvas() * local
+
+
+func _finger(i: int, local: Vector2, down: bool, cancel := false) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = i
+	e.position = _at(local)
+	e.pressed = down
+	e.canceled = cancel
+	t.root.push_input(e, true)
+
+
+func _drag(i: int, local: Vector2) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = i
+	e.position = _at(local)
+	t.root.push_input(e, true)
+
+
+func _tap(local: Vector2) -> void:
+	_finger(2, local, true)
+	_finger(2, local, false)
+
+
+func _center(c: Control) -> Vector2:
+	return pad.get_global_transform_with_canvas().affine_inverse() * (c.get_global_transform_with_canvas() * (c.size * 0.5))
+
+
+func run(runner) -> void:
+	t = runner
+	await t.boot()
+	g = t.root.get_node("G")
+	ui = g.sys("ui")
+	inp = g.sys("input")
+	pad = ui.touch
+	t.eq(Handheld.render_size(Vector2(2400,1080), "low"), Vector2i(1584,713), "phone caps 3D pixels and preserves aspect")
+	t.eq(Handheld.render_size(Vector2(1280,640), "high"), Vector2i(1280,640), "never upscale small render targets")
+	if not Handheld.enabled():
+		t.ok(pad == null and not inp.touch, "desktop keeps its original controls")
+		return
+	t.ok(inp.touch and pad != null, "Android input attached")
+	t.ok(g.quality.mobile and g.quality.name == "low" and not g.quality.fsr, "first boot uses phone budgets")
+	t.ok(g.sys("save").disabled and g.params.has("nolock"), "test cannot overwrite real saves or grab the pointer")
+	g.mode = "play"
+	var p = g.sys("player")
+	var o: Vector3 = p.use_arena()
+	p.teleport(o + Vector3.UP)
+	var spells = g.sys("spells")
+	spells.learn("wind", 2, true)
+	spells.learn("water", 1, true)
+	spells.select("wind")
+	g.sys("save").state.abilities["broom"] = true
+	await t.frames(30)
+	ui.settings.set_value("android60", true)
+	t.ok(ui.settings.all().get("android60", false), "Android frame cap survives the UI settings snapshot")
+	ui.settings.set_value("android60", false)
+	t.ok(pad.buttons.has("attack") and pad.buttons.has("swap") and pad.buttons.has("cast"), "known spells have touch targets")
+	if not pad.buttons.has("swap"):
+		t.fail("wheel unavailable")
+		return
+	var stick := Vector2(170, 510)
+	var view := Vector2(790, 204)
+	_finger(0, stick, true)
+	_drag(0, stick + Vector2(0, -43))
+	_finger(1, view, true)
+	_drag(1, view + Vector2(24, -9))
+	_finger(3, pad.buttons.attack, true)
+	t.ok(inp.held("attack") and inp.take_look().x > 1.0, "move, look and attack can coexist")
+	await t.frames(3)
+	t.ok(inp.move_y > 0.25 and inp.move_y < 0.9, "analog movement")
+	_drag(1, view + Vector2(212, 20))
+	t.ok(g.sys("onboarding").s.look_acc > 180, "camera motion completes the touch lesson")
+	_finger(1, view, false)
+	t.ok(inp.held("attack"), "lifting a separate finger does not interrupt attacks")
+	_drag(3, pad.buttons.attack + Vector2(36,0))
+	t.ok(inp.take_look().x > 1.0, "drag on attack also aims")
+	_finger(3, pad.buttons.attack, false)
+	_finger(0, stick, false, true)
+	await t.frames(2)
+	t.ok(not inp.held("attack") and inp.move_y == 0, "finger cancellation resets only owned controls")
+	_tap(pad.buttons.jump)
+	t.ok(inp.held("jump"), "a brief tap gets the normal jump")
+	await t.frames(16)
+	t.ok(not inp.held("jump"), "jump releases")
+	_tap(pad.buttons.sprint)
+	t.ok(inp.held("sprint"), "sprint latch")
+	_tap(pad.buttons.sprint)
+	t.ok(not inp.held("sprint"), "sprint unlatches")
+	_tap(pad.buttons.swap)
+	t.eq(spells.selected, "water", "tap cycles known elements")
+	_finger(7, pad.buttons.swap, true)
+	await t.frames(20)
+	_finger(7, pad.buttons.swap, false)
+	_tap(Vector2(28, 26))
+	t.ok(not ui.wheel_open and spells.selected == "water", "tapping outside the wheel cancels selection")
+	_finger(7, pad.buttons.swap, true)
+	await t.frames(20)
+	t.ok(ui.wheel_open, "hold opens the wheel")
+	_finger(7, pad.buttons.swap, false)
+	t.ok(ui.wheel_open, "wheel remains open for a direct selection")
+	var wh = ui.scr("wheel")
+	var slot: int = -1
+	for i in wh.slots.size():
+		if wh.slots[i].id == "wind":
+			slot = i
+	_tap(pad.size * 0.5 + Vector2.UP.rotated(PI * 0.25 * slot) * 182)
+	t.ok(not ui.wheel_open and spells.selected == "wind", "tap a learned slot and resume")
+	await t.frames(3)
+	_finger(7, pad.buttons.swap, true)
+	_drag(7, pad.buttons.swap + Vector2(0,-65))
+	t.ok(ui.wheel_open, "flick opens wheel immediately")
+	pad.back()
+	t.ok(not ui.wheel_open and pad.fingers.is_empty(), "back cancels a wheel and releases fingers")
+	await t.frames(3)
+	_finger(5, pad.buttons.cast, true)
+	await t.frames(5)
+	t.ok(spells.charging, "holding cast channels a learned level 2 spell")
+	_finger(5, pad.buttons.cast, false, true)
+	t.ok(not spells.charging and not inp.held("cast"), "cancelled cast stops before the release tick")
+	_tap(pad.buttons.broom)
+	await t.frames(5)
+	t.ok(p.on_broom and pad.buttons.has("descend") and not pad.buttons.has("dodge"), "flight swaps dodge for descent")
+	if pad.buttons.has("descend"):
+		_finger(4, pad.buttons.descend, true)
+		t.ok(inp.held("descend"), "hold to descend")
+		_finger(4, pad.buttons.descend, false)
+	p.dismount_broom()
+	await t.frames(10)
+	_finger(0, pad.buttons.cast, true)
+	_finger(1, stick, true)
+	_drag(1, stick + Vector2(10,-96))
+	_tap(pad.buttons.map)
+	await t.frames(8)
+	t.ok(g.mode == "menu" and ui.menu_open and ui.screens.menu.tab == "map", "map opens")
+	t.ok(not inp.held("cast") and inp.move_y == 0 and pad.fingers.is_empty(), "opening menu cancels spell and movement")
+	pad.back()
+	await t.frames(30)
+	t.ok(g.mode == "play" and not ui.menu_open, "Android back returns to play")
+	_tap(pad.buttons.map)
+	await t.frames(25)
+	var chart = ui.screens.menu.panes.map
+	var at := _center(chart.vw)
+	var start_zoom: float = chart.view.zoom
+	_finger(1, at - Vector2(35,0), true)
+	_finger(2, at + Vector2(35,0), true)
+	_drag(2, at + Vector2(85,0))
+	_finger(1, at - Vector2(35,0), false)
+	_finger(2, at + Vector2(85,0), false)
+	await t.frames(3)
+	t.ok(chart.view.zoom > start_zoom and not chart._target.is_finite(), "pinch zoom never drops a marker")
+	_tap(at)
+	t.ok(chart._target.is_finite(), "single tap pins a destination")
+	_tap(_center(chart.foot.get_child(1)))
+	t.ok(not chart._target.is_finite(), "clear destination by touch")
+	_tap(_center(chart.foot.get_child(0)))
+	t.ok(chart.view.zoom >= 1.6, "recenter button")
+	pad.back()
+	await t.frames(22)
+	var result := {"picked": -1}
+	var prompt := func(): result.picked = await ui.line({"name": "x", "text": "?", "choices": ["a","b"]})
+	prompt.call()
+	await t.frames(30)
+	var dlg = ui.screens.dialogue
+	_tap(Vector2(18, 100))
+	await t.frames(3)
+	t.ok(dlg.choosing, "blank area cannot select a dialogue choice")
+	if dlg.choosing:
+		_tap(_center(dlg.choice_nodes[1].node))
+		await t.frames(6)
+		t.eq(result.picked,1,"pointer selects only the tapped choice")
+	else:
+		dlg.cancel()
+	g.mode = "play"
+	await t.frames(4)
+	_finger(0, pad.buttons.attack, true)
+	pad.suspend()
+	t.ok(not inp.held("attack") and ui.menu_open, "leaving the app pauses play and releases inputs")
+	ui.close_menu()
+	await t.frames(26)
+	p.use_world()
+	var stage = ui.screens.stage
+	var fade_done := {"value": false}
+	var transition := func():
+		await ui.fade(1.0, 0.55)
+		fade_done.value = true
+	transition.call()
+	stage.fade_alpha = 1.0
+	await t.frames(45)
+	t.ok(fade_done.value, "a rounded fade opacity cannot strand the next scene")
+	await ui.fade(0.0, 0.0)
+	g.mode = "boot"
+	t.ok(not ui.screens.menu.visible, "instant close before the fade cannot intercept title touches")
+	var r := {"id": ""}
+	var f := func(): r.id = await ui.show_title({"has_save": false})
+	f.call()
+	await t.frames(38)
+	var btn = ui.screens.title.items[0].btn
+	_tap(_center(btn))
+	await t.frames(70)
+	t.eq(r.id,"new","tap on the title starts a journey")

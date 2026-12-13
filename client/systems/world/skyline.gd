@@ -44,16 +44,16 @@ func consider(key: String, d: float) -> void:
 func _crown() -> ArrayMesh:
 	# Two pyramids meet at an irregular belt. The shader reshapes the two
 	# peaks and shifts the belt down for conifers. The lower stem is tapered.
-	var pos := PackedVector3Array([Vector3.UP, Vector3.DOWN])
+	var pos := PackedVector3Array([Vector3(0.14, 1.0, -0.08), Vector3(-0.07, -0.82, 0.04)])
 	var norms := PackedVector3Array([Vector3.UP, Vector3.DOWN])
 	var uv := PackedVector2Array([Vector2(2, 1.14), Vector2(2, 0.42)])
 	var ids := PackedInt32Array()
 	for i in SIDES:
 		var a := i * TAU / SIDES
 		var d := Vector3(cos(a), 0.0, sin(a))
-		pos.append(d + Vector3.UP * 0.18 * sin(2.42 * i))
+		pos.append(d * (0.98 + 0.13 * sin(i * 3.73)) + Vector3.UP * 0.24 * sin(2.42 * i))
 		norms.append((d + Vector3.UP * 0.28).normalized())
-		uv.append(Vector2(2, 0.74 + 0.10 * cos(3.1 * i)))
+		uv.append(Vector2(2, 0.77 + 0.13 * cos(2.73 * i)))
 		var j := i + 2
 		var k := (i + 1) % SIDES + 2
 		ids.append_array(PackedInt32Array([0, j, k, 1, k, j]))

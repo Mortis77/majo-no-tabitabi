@@ -3,12 +3,17 @@
 html,body,#game,#arrival,#touch{position:fixed;inset:0;margin:0;width:100%;height:100%;overflow:hidden}
 body{background:var(--ink);color:#fff9e8;font:16px/1.6 system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
 #game{display:block;outline:none}
-#arrival{background:linear-gradient(90deg,#08172cd6,rgba(19,32,55,.37) 48%,transparent 80%),linear-gradient(0deg,#081a30cb,transparent 55%),#223d54 url(journey.webp) 62% center/cover;transition:opacity .6s;isolation:isolate}
+#arrival{
+    --flight:url(@@JOURNEY@@);
+    background:linear-gradient(90deg,#08172cdb,#10243c91 43%,transparent 66%),
+        linear-gradient(0deg,#09182cdb,transparent 42%),#14233c var(--flight) 68% 60%/cover no-repeat;
+    transition:opacity .6s;isolation:isolate
+}
 #arrival section{position:absolute;left:var(--edge);top:40%;transform:translateY(-50%);text-align:center;text-shadow:0 3px 14px #09152899}
 h1{font:600 clamp(48px,7.5vw,142px)/1.22 var(--serif);letter-spacing:.12em;margin:0 -.12em .2em 0;color:#fff5d9}
 .mark{width:55%;color:var(--gold)}
 .tag{font:500 clamp(14px,1.48vw,28px)/1.6 var(--serif);color:var(--gold);letter-spacing:.76em;padding-left:.76em}
-.loader{position:absolute;bottom:15%;left:var(--edge);width:min(510px,100% - 2 * var(--edge));text-shadow:0 1px 7px #0c1d36}
+.loader{position:absolute;bottom:15%;left:var(--edge);width:min(510px,48vw);text-shadow:0 1px 7px #0c1d36}
 .line{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums}
 #phase{font:600 clamp(16px,1.4vw,23px)/1.5 var(--serif);letter-spacing:.1em}
 #percent{font:italic 21px Georgia,serif;color:var(--gold)}
@@ -45,19 +50,40 @@ button{cursor:pointer;touch-action:none;color:inherit;font:inherit;border:1px so
     #stick{width:40%;height:40%;background:#fff3cd8a;border-radius:50%}
     [data-mode=menu] #touch>:not(.back),[data-mode=play] .back{display:none}
 }
-@media(max-aspect-ratio:1/1){
-    #arrival{background-position:69% center}
-    #arrival section{top:32%;left:50%;transform:translate(-50%,-50%);width:90%}
-    .mark{width:40%}
-    .loader{bottom:14%}
-    .sub{font-size:11px}
-}
 @media(max-height:560px){
     #arrival section{top:29%}
     h1{font-size:clamp(36px,12vh,62px)}
     .loader{bottom:12%}
     .loader button{margin-top:8px;font-size:14px}
     footer{bottom:2%;font-size:10px}
+    progress{margin:7px 0}
+}
+@media(max-width:960px){.sub{font-size:11px}}
+@media(max-height:350px){
+    #arrival section{top:26%}
+    .mark{width:36vh}
+}
+@media(max-aspect-ratio:1/1){
+    /* The rider spans 58–86% of the frame. Fit her whole silhouette between the title and meter. */
+    #arrival{
+        --frame:min(80%,164vw);
+        background:linear-gradient(#101f36 1%,#101f36b8 22%,transparent 42%,transparent 66%,#101f36 99%),
+            #101f36 var(--flight);
+        /* Bleed the gradient past fractional image edges. Keep the rider at 72% of the photo centred. */
+        background-size:100% calc(var(--frame) + 6px),auto var(--frame);
+        background-position:center 23%,max(100%,72% - 22vw) 23%;
+        background-repeat:no-repeat
+    }
+    #arrival section{top:17%;left:50%;transform:translate(-50%,-50%);width:90%}
+    .mark{width:min(40%,175px)}
+    .loader{bottom:10%;width:calc(100% - 2 * var(--edge))}
+}
+@media(max-aspect-ratio:1/1) and (max-height:760px){
+    #arrival{--frame:72%}
+    #arrival section{top:16%}
+    h1{font-size:clamp(36px,7.4vh,48px)}
+    .loader{bottom:9%}
+    .loader button{margin-top:8px;font-size:14px}
     progress{margin:7px 0}
 }
 @media(prefers-reduced-motion:reduce){#arrival{transition:none}}

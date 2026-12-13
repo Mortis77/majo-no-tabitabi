@@ -120,6 +120,7 @@ func _build_slot(i: int) -> Dictionary:
 	e.nm = U.label(n, "", "display", 14, T.STAR, 600, 0.12, true, 1.3)
 	var num := U.keycap(n, str(i + 1), true)
 	num.position = Vector2(-4, -4)
+	num.visible = ui.touch == null
 	e.num = num
 	var lk := MvBox.make(n, "coin", Rect2(SLOT + 4 - 26, SLOT + 2 - 26, 26, 26), {"out_a": Vector2(0, 1), "out_a_c": T.HAIR2, "sh_c": Color(0, 0, 0, 0)})
 	var li := U.icon(lk, "lock", 13, T.BRASS2)
@@ -157,7 +158,7 @@ func _place_hint() -> void:
 
 
 func relabel() -> void:
-	U.hint_line(hint, "ui.wheel.hint", {"key": ui.input.key_label("wheel")}, 14, T.STAR, false, true, 0.1)
+	U.hint_line(hint, "ui.touch.wheelHint" if ui.touch != null else "ui.wheel.hint", {"key": ui.input.key_label("wheel")}, 14, T.STAR, false, true, 0.1)
 	for c in hint.get_children():
 		if c is Label:
 			U.style_label(c, "body", 14, T.STAR, 400, 0.1, true, 1.0)
@@ -393,6 +394,15 @@ func _sfx(id: String, vol: float) -> void:
 	var a = G.sys("audio")
 	if a and a.has_method("sfx"):
 		a.sfx(id, {"vol": vol})
+
+
+## Also update on the release event: a flick can end before the next frame.
+func touch_point(delta: Vector2) -> void:
+	if not open:
+		return
+	vx = delta.x
+	vy = delta.y
+	_set_hover(posmod(roundi(atan2(vx, -vy) * 4.0 / PI), 8) if delta.length() >= 34.0 else -1)
 
 
 func _input(e: InputEvent) -> void:

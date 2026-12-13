@@ -8,7 +8,8 @@ client-only upgrades (GI, volumetrics, view distance, density). The web repo sta
 
 - Godot 4.7, GDScript (statically typed where it helps), Forward+ renderer, Jolt physics, 60 physics ticks.
 - No plugins that are not in the repo. No C#. GDExtension only if a hot path proves it needs one (ask first).
-- Targets: Windows x86_64 and macOS universal. Phones keep playing the web edition.
+- Targets include Windows x86_64, universal macOS, the web export and an [Android ARM64 preview](systems/android.md).
+  Web and Android use the Compatibility renderer with their own platform budgets.
 
 ## Runtime shape
 

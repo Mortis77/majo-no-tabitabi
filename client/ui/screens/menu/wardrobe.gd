@@ -371,7 +371,7 @@ func _lay() -> void:
 
 func _paint() -> void:
 	var w := _worn()
-	var touch := false
+	var touch := ui.touch != null
 	for i in cards.size():
 		var c = cards[i]
 		var key := ""

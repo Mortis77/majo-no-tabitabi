@@ -210,10 +210,14 @@ func _build() -> void:
 	_line_l.position = Vector2(32, H - 82)
 	_line_l.custom_minimum_size = Vector2(W - 64, 0)
 	_line_l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-	var keys := U.hint_line(null, "story.kit.board.keys", {"pick": ["←", "→"], "slot": ["↑", "↓"],
+	var keys := U.hint_line(null, "android.board" if ui.touch != null else "story.kit.board.keys", {"pick": ["←", "→"], "slot": ["↑", "↓"],
 		"put": ui.input.code_label("Enter"), "close": ui.input.code_label("Escape")}, 12.5, INK_SOFT, true, true, 0.1)
 	keys.position = Vector2(32, H - 40)
 	_sheet.add_child(keys)
+	if ui.touch != null:
+		var back := U.button(_sheet, G.t("ui.title.back"), "resume")
+		back.position = Vector2(W - back.size.x - 32, H - back.size.y - 12)
+		back.picked.connect(_finish)
 	_refresh()
 	_m.modulate.a = 0.0
 	_place.call_deferred()

@@ -189,11 +189,9 @@ still swings a chain's top segment, which no collider holds, toward the hands) a
 hands lie in a coat's front opening; the other sleeve counts as open 0.03 m past its wrist (a hand laid beyond the
 cuff is out of it, one just inside leaves through it if that is nearer, and every finger's middle joint is checked).
 The [player motion layer](motion.md) lets both hands swing freely in travel and reserves the right-hand grip for
-combat, magic and the broom call. Other rigs can use the fallback clasp with empty hands. The cast's
-clasped gestures (listen, shy) curl each free hand's fingers (30°, 45°, 30° more at the three joints); listen, whose
-clip holds the hands apart, also folds the thumbs across the palm (30° and 35° at the outer two joints) and draws the
-wrists together sideways to 0.07 m apart at most (shy's clip already overlaps them). They keep the hands 0.008 m
-further apart for the bent middle joints and part them by moving the right one out over the left. A clear hand is
+combat, magic and the broom call. Other rigs can use the fallback clasp with empty hands. While listening, the cast
+rests the hands either side of the garment. Only the shy gesture brings the hands together in front. It allows
+0.008 m more separation around the bent middle joints and keeps the right hand just above the left. A clear hand is
 trusted for a few frames while it, and the other wrist, move less than half its clearance. A hand near her hat brim's
 height and inside its radius (`Actor._hat_brim`) is moved out past the rim, so a raised wand does not run through it.
 

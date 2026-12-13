@@ -786,6 +786,12 @@ func _end_channel_pose() -> void:
 		p.actor.stop("upper", 0.16, "cast_channel")
 
 
+## Losing a finger or the app's focus must not count as releasing a charged spell.
+func cancel_charge() -> void:
+	if charging:
+		_stop_charge()
+
+
 func _stop_charge() -> void:
 	if charging:
 		_end_channel_pose()

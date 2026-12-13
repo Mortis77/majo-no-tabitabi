@@ -10,6 +10,12 @@ const ROW_H := 31.0
 const PAD := Vector2(6, 4)
 const LINE_C := Color(148 / 255.0, 113 / 255.0, 47 / 255.0, 0.22)
 
+const TOUCH_GROUPS := [
+	{"head": "move", "rows": [["stick"], ["look"], ["jump"], ["sprint"], ["dodge"], ["broom"], ["descend"]]},
+	{"head": "buttons", "rows": [["attack"], ["cast"], ["swap"], ["guard"], ["heal"], ["interact"]]},
+	{"head": "other", "rows": [["corner"], ["skip"]]},
+]
+
 const GROUPS := [
 	{"head": "move", "rows": [["move", "@move"], ["look", "@mouse"], ["jump", "jump"], ["descend", "descend"], ["sprint", "sprint"], ["dodge", "dodge"], ["broom", "broom"]]},
 	{"head": "fight", "rows": [["attack", "attack"], ["guard", "guard"], ["lock", "lock"], ["heal", "heal"]]},
@@ -66,11 +72,11 @@ func render() -> void:
 		if _rule_x >= 0.0:
 			ci.draw_rect(Rect2(_rule_x, 0, 1, ci.size.y), LINE_C))
 	rule.name = "colrule"
-	for g in GROUPS:
+	for g in (TOUCH_GROUPS if ui.touch != null else GROUPS):
 		var b := {"head": Control.new(), "rows": []}
 		b.head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.add_child(b.head)
-		var hl := U.tlabel(b.head, "ui.controls.groups." + g.head, {}, "display", 14, T.BRASS3, 600, 0.24, false, 1.0)
+		var hl := U.tlabel(b.head, ("ui.touch.guide." if ui.touch != null else "ui.controls.groups.") + g.head, {}, "display", 14, T.BRASS3, 600, 0.24, false, 1.0)
 		hl.name = "l"
 		var line := U.drawer(b.head, Rect2(), func(ci):
 			U.hgrad(ci, Rect2(0, 0, ci.size.x, 1), Color(148 / 255.0, 113 / 255.0, 47 / 255.0, 0.5), Color(148 / 255.0, 113 / 255.0, 47 / 255.0, 0.0)))
@@ -84,7 +90,7 @@ func render() -> void:
 			ks.alignment = BoxContainer.ALIGNMENT_END
 			ks.add_theme_constant_override("separation", 4)
 			r.add_child(ks)
-			var cs: Array = _caps(row[1])
+			var cs: Array = [[], false] if ui.touch != null else _caps(row[1])
 			var labels: Array = cs[0]
 			for i in labels.size():
 				var l := str(labels[i])
@@ -95,7 +101,7 @@ func render() -> void:
 					_or(ks, "/")
 				var k := U.keycap(ks, l, true, true)
 				k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			var ds := U.tlabel(r, "ui.controls." + row[0], {}, "body", 14.5, T.INK, 400, 0.04, false, 1.4)
+			var ds := U.tlabel(r, ("ui.touch.guide." if ui.touch != null else "ui.controls.") + row[0], {}, "body", 14.5, T.INK, 400, 0.04, false, 1.28 if ui.touch != null else 1.4)
 			b.rows.append({"node": r, "ks": ks, "ds": ds})
 		_blocks.append(b)
 	_layout()
@@ -106,8 +112,12 @@ func _or(box: Node, s: String) -> void:
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 
+func _height() -> float:
+	return 46.0 if ui.touch != null else ROW_H
+
+
 func _block_h(b: Dictionary) -> float:
-	return 6.0 + 14.0 + 8.0 + b.rows.size() * ROW_H + 16.0
+	return 6.0 + 14.0 + 8.0 + b.rows.size() * _height() + 16.0
 
 
 func _layout() -> void:
@@ -148,11 +158,17 @@ func _layout() -> void:
 		for r in b.rows:
 			var n: Control = r.node
 			n.position = Vector2(x, y)
-			n.size = Vector2(cw, ROW_H)
+			n.size = Vector2(cw, _height())
 			var ks: HBoxContainer = r.ks
 			ks.position = Vector2(6, 0)
 			ks.size = Vector2(132, ROW_H)
 			var ds: Label = r.ds
+			if ui.touch != null:
+				U.wrap(ds, TextServer.AUTOWRAP_ARBITRARY)
+				ds.position = Vector2(6, 3)
+				ds.size = Vector2(cw - 12, _height() - 6)
+				y += _height()
+				continue
 			var dh := ds.get_minimum_size().y
 			ds.position = Vector2(6 + 132 + 14, (ROW_H - dh) * 0.5)
 			ds.size = Vector2(cw - 6 - 132 - 14 - 6, dh)

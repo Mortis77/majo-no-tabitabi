@@ -151,10 +151,16 @@ func sunflowers(x: float, z: float, count: int) -> void:
 		beam(p - U * 0.17, c, 0.044, LEAF)
 		var normal := Vector3(0.54 * sin(k * 4.79), 0.67, 1.0).normalized()
 		var b := axis_basis(normal)
-		for j in 10:
-			var d := b * radial(j * TAU / 10)
-			leaf(c, d * 0.29 + normal * 0.063, 0.088, HONEY if j % 2 else Color("ffe459"), normal)
-		bead(c + normal * 0.063, 0.124, 0.116, OAK)
+		for j in 17:
+			var d := b * radial(j * TAU / 17)
+			leaf(c, d * (0.27 + 0.034 * sin(3.2 * j)) + normal * (0.051 + 0.042 * sin(j * 2.41)), 0.057, HONEY if j % 2 else Color("ffe459"), normal)
+		lathe(c, PackedVector2Array([Vector2(0.081, -0.051), Vector2(0.127, 0.032),
+			Vector2(0.103, 0.069), Vector2(0.001, 0.086)]), OAK, 12, GREEN, b)
+		for j in 21:
+			var u := b * radial(j * 2.39996)
+			var t := sqrt((j + 0.3) / 21.0)
+			var seed := c + normal * (0.086 - 0.019 * t * t) + u * 0.102 * t
+			leaf(seed, u * 0.017 + normal * 0.018, 0.013, HONEY if j % 3 else CREAM, normal)
 		for j in 6:
 			var d := radial(j * 2.4)
 			leaf(p.lerp(c, 0.19 + 0.117 * j), d * 0.33 + U * 0.176, 0.131, LEAF if j % 2 else LIME, d)
@@ -350,7 +356,10 @@ func _shrooms(p: Vector3, n: int, variant_seed: int) -> void:
 		var s := 0.76 + 0.37 * sin(i * 3.7 + variant_seed)
 		lathe(q, PackedVector2Array([Vector2(0.068,-0.08) * s, Vector2(0.036,0.264) * s]), CREAM, 6)
 		lathe(q, PackedVector2Array([Vector2(0.024,0.18) * s, Vector2(0.17,0.195) * s,
-			Vector2(0.132,0.287) * s, Vector2(0.012,0.34) * s]), POTTERY if i % 3 else FLAX, 8)
+			Vector2(0.153,0.253) * s, Vector2(0.117,0.304) * s, Vector2(0.012,0.34) * s]), POTTERY if i % 3 else FLAX, 12)
+		for j in 12:
+			var rim := radial(j * TAU / 12)
+			leaf(q + U * s * 0.171, (rim * 0.155 + U * 0.024) * s, 0.014 * s, CREAM, -U)
 		for j in 3:
 			var q1 := q + (U * 0.301 + radial(j * 2.1) * 0.113) * s
 			bead(q1, 0.026 * s, 0.018 * s, CREAM)

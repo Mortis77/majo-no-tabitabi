@@ -69,29 +69,38 @@ class Group:
 	var batch: Batch
 	var ids := PackedInt32Array()
 	var xyz := PackedVector3Array()
+	var vertical := PackedFloat32Array()
+
+	func distance_squared(p: Vector3, i: int) -> float:
+		var delta := p - xyz[i]
+		if not vertical.is_empty():
+			delta.y *= vertical[i]
+		return delta.length_squared()
 
 
 func setup(parent: Node3D, look: Script, quality: String, meadow: RefCounted, prototype: Callable) -> void:
-	if not look or quality == "low":
+	if not look:
 		return
 	_root = parent
 	_look = look
 	_meadow = meadow
 	_prototype = prototype
-	_tier = 1 if quality == "med" else 2
+	_tier = 1 if quality == "low" else 2 if quality == "med" else 3
 
 
-func _new_batch(id: String, species: String, part: Array, crown: Dictionary, site: bool, fruit: bool, reach: float) -> Batch:
+func _new_batch(id: String, species: String, part: Array, crown: Dictionary, site: bool, fruit: bool, reach: float, trunk: float) -> Batch:
 	var key := species + ("_fruit" if fruit else "")
 	if not _templates.has(key):
 		var job := Template.new()
 		var source: Array = part[0].surface_get_arrays(0)
 		var branches := PackedVector3Array()
-		if part[4] == "broadleaf" and not fruit:
+		if trunk > 0.0:
 			for p in _prototype.call("flora_" + species):
-				if p[4] == "trunk":
+				if p[4] == "trunk" and int(p[3]) != 5:
 					branches = p[0].surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 					break
+		job.shape.detail = _tier
+		job.shape.trunk = trunk
 		job.task = WorkerThreadPool.add_task(job.shape.grow.bind(species, source, crown, fruit, branches))
 		job.reach = reach
 		_templates[key] = job
@@ -105,7 +114,8 @@ func _new_batch(id: String, species: String, part: Array, crown: Dictionary, sit
 	mat.set_shader_parameter("look_noise", _look.noise())
 	mat.set_shader_parameter("reach", reach)
 	mat.set_shader_parameter("site", site)
-	mat.set_shader_parameter("season_kind", int({"conifer": 1, "broadleaf": 2, "bush": 3, "fern": 5, "plant": 6}.get(part[4], 0)))
+	mat.set_shader_parameter("floating", species.begins_with("lily"))
+	mat.set_shader_parameter("season_kind", int({"conifer": 1, "broadleaf": 2, "bush": 3, "trunk": 4, "fern": 5, "plant": 6}.get(part[4], 0)))
 	mat.set_shader_parameter("season_hue", float(part[5]))
 	mat.set_shader_parameter("height", maxf(crown.cy + crown.ry, 0.35 if part[4] == "fern" else 0.1))
 	var mm := MultiMesh.new()
@@ -173,48 +183,63 @@ func _thin(src: MultiMeshInstance3D, reach: float, template: Template) -> void:
 
 
 func index_block(key: String, id: String, part: Array, src: MultiMeshInstance3D, buf: PackedFloat32Array, protos: Dictionary) -> void:
-	if not _tier or int(part[3]) != 5 or not (src.material_override is ShaderMaterial):
+	# The atlas id is a sampling detail. Non-atlas crops, aquatic plants
+	# and fallen wood belong to this pass too. Preserve solid trunk meshes.
+	if not _tier or not (src.material_override is ShaderMaterial):
 		return
 	var site := id.begins_with("im_siteTree_")
 	var species := id.get_slice("_", 2) if site else id.trim_prefix("flora_").trim_suffix("_detail")
-	var card := bool(part[2])
-	var herb := species.begins_with("flower") or species.begins_with("reed") or species.begins_with("fern")
-	var pine := species.begins_with("pine")
-	if not (card or herb or pine):
-		return
 	var row: Dictionary = protos.get("flora_" + species, {})
 	var crown: Dictionary = row.get("crown", {})
-	if crown.is_empty() or (site and not card):
+	if crown.is_empty() or (site and not part[2]):
 		return
-	var reach := 27.0
-	if herb:
-		reach = 11.0
-	elif part[4] == "bush":
-		reach = 16.0
-	elif pine:
-		reach = 22.0
-	elif species == "ancient":
-		reach = 63.0
-	if _tier == 1:
-		reach *= 0.68
-	if id.ends_with("_detail"):
-		# This second, finer bake sits on the very same branch tips.
-		if card:
-			_thin(src, reach, _templates.get(species))
+	var wood := species in ["stump", "log1", "logMoss", "fallen1"]
+	var tree: bool = row.def.kind == "tree"
+	var shrub: bool = part[4] == "bush"
+	if wood:
+		if part[4] != "trunk":
+			return
+	elif tree:
+		if part[4] == "trunk" and int(part[3]) != 5:
+			return
+	elif row.def.kind != "plant":
 		return
 	var fruit := false
-	for pr in row.parts:
-		if int(pr.wm) == int(part[1]) and pr.get("rule") is Dictionary:
-			fruit = pr.rule.get("mode") == "mul"
+	if part[2] and not site:
+		for pr in row.parts:
+			if int(pr.wm) == int(part[1]) and pr.get("rule") is Dictionary:
+				fruit = pr.rule.get("mode") == "mul"
+	# A crop's stem and head (or a pad and flower) share one transform.
+	# Register a single whole plant, regardless of GLB traversal order.
+	var main := part
+	if not tree and not shrub and not wood and row.parts.size() > 1:
+		for other in _prototype.call("flora_" + species):
+			if int(other[1]) == int(row.parts[0].wm):
+				main = other
+				break
+	var reach := 10.0
+	if tree:
+		reach = clampf(23.0 + maxf(crown.rx, crown.rz) * 1.62, 25.0, 68.0)
+	elif shrub or wood:
+		reach = 16.0
+	elif species in ["wheat", "lavender"]:
+		reach = 8.0
+	reach *= [0.0, 0.49, 0.74, 1.0][_tier]
 	var kind := ("site_" if site else "") + species + ("_fruit" if fruit else "")
 	if not _batches.has(kind):
-		_batches[kind] = _new_batch(kind, species, part, crown, site, fruit, reach)
+		var primary := main
+		if id.ends_with("_detail"):
+			for other in _prototype.call("flora_" + species):
+				if other[4] == part[4] and (other[2] or int(other[3]) == 5):
+					primary = other
+					break
+		_batches[kind] = _new_batch(kind, species, primary, crown, site, fruit, reach, float(row.def.get("trunkR", 0.0)))
 	var batch: Batch = _batches[kind]
-	if not batch:
+	if not wood:
+		_thin(src, reach, batch.template)
+	if id.ends_with("_detail") or main[0] != part[0]:
 		return
 	src.set_meta("spray_batch", kind)
-	if not pine:
-		_thin(src, reach, batch.template)
 	if not _chunks.has(key):
 		_chunks[key] = []
 	var by_cell := {}
@@ -235,7 +260,12 @@ func index_block(key: String, id: String, part: Array, src: MultiMeshInstance3D,
 			_cells[cell].append(group)
 		group.ids.append(i)
 		group.xyz.append(p)
-		if p.distance_squared_to(_at) < (reach + PAD) * (reach + PAD):
+		# The near envelope is taller, never wider, for scaled trees.
+		# Herbs keep an ordinary sphere with no per-instance scale data.
+		if tree or wood:
+			var size := Vector3(buf[a + 1], buf[a + 5], buf[a + 9]).length()
+			group.vertical.append(1.0 / clampf(size, 1.0, 2.35))
+		if _at.is_finite() and group.distance_squared(_at, group.ids.size() - 1) < (reach + PAD) * (reach + PAD):
 			invalidate()
 
 
@@ -306,7 +336,7 @@ func follow(p: Vector3, planes := Projection.IDENTITY) -> void:
 					continue
 				var reach := g.batch.reach + PAD
 				for j in g.ids.size():
-					if p.distance_squared_to(g.xyz[j]) < reach * reach:
+					if g.distance_squared(p, j) < reach * reach:
 						g.batch.put(g.source, g.ids[j], planes, cull)
 	for id in _batches:
 		var batch: Batch = _batches[id]

@@ -127,6 +127,9 @@ func setup(u) -> void:
 	dial = Dial.new()
 	cg.add_child(dial)
 	dial.build(ui)
+	if ui.touch != null:
+		dial.visible = false
+		hints.visible = false
 	move_child(bars, -1)
 	relabel()
 	resized.connect(_layout)
@@ -185,7 +188,7 @@ func _layout_purse() -> void:
 	dust.size = Vector2(w, 28)
 	dust_box.size = dust.size
 	dust.pivot_offset = dust.size * 0.5
-	dust.position = Vector2(size.x - 22.0 - w, 18)
+	dust.position = Vector2(size.x - (123.0 if ui.touch != null else 22.0) - w, 18)
 
 
 func _update_purse(rdt: float) -> void:
@@ -337,7 +340,7 @@ func _update_tracker(rdt: float, fight: bool, lb: bool) -> void:
 			_layout_tracker()
 		var e := HK.ease(ok)
 		tracker.modulate.a = e * (1.0 - lk) * lerpf(1.0, 0.82, HK.ease(rk))
-		tracker.position.x = size.x - 22.0 - TR_W + 12.0 * (1.0 - e)
+		tracker.position.x = size.x - (123.0 if ui.touch != null else 22.0) - TR_W + 12.0 * (1.0 - e)
 		tracker.visible = ok > 0.0
 	if tr_flash < 1.0:
 		tr_flash = minf(1.0, tr_flash + rdt)
@@ -369,7 +372,7 @@ func prompt(text: String, force := false) -> void:
 	if not pr_on:
 		return
 	var m := _pr_re.search(text)
-	pr_key.visible = m != null
+	pr_key.visible = m != null and ui.touch == null
 	var tx := text
 	if m:
 		pr_key_lb.text = m.get_string(1)
@@ -560,6 +563,8 @@ func update(rdt: float) -> void:
 	dial.set_rest(rest.dial > 9.0, rdt)
 	_build_hint_rows(v, dial.known())
 	_update_ride(v)
+	if ui.touch != null:
+		ride.visible = false
 	hints_a = move_toward(hints_a, 0.28 if (rest.hint > 12.0 and not fight) else 1.0, rdt * 0.72 / 0.8)
 	hints.modulate.a = hints_a
 	_update_tracker(rdt, fight, lb)

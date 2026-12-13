@@ -6,6 +6,7 @@ extends RefCounted
 ## kept). Without a bake, ok() is false and the map page paints its old relief map instead.
 
 const DIR := "res://assets/map/"
+const KEEP_PHONE := 12               # BC1 expands to 4–5.3 MiB per tile on many phones
 const KEEP := 36                     # finer tiles kept in memory (~0.7 MB each)
 
 static var man: Dictionary = {}
@@ -63,16 +64,23 @@ static func poll() -> void:
 		var img = ResourceLoader.load_threaded_get(path)
 		if not (img is Image):
 			continue
-		var tex := ImageTexture.create_from_image(img)
+		var tex := _upload(img)
 		if k == Vector3i.ZERO:
 			base = tex
 		else:
 			_tiles[k] = tex
 			_lru.append(k)
-			while _lru.size() > KEEP:
+			while _lru.size() > (KEEP_PHONE if G.quality.get("mobile", false) else KEEP):
 				_tiles.erase(_lru.pop_front())
 		version += 1
 		break                                # one upload a frame
+
+
+static func _upload(img: Image) -> ImageTexture:
+	# The same bake ships everywhere. Decode desktop BC1 once on GLES phones.
+	if OS.has_feature("android") and img.get_format() == Image.FORMAT_DXT1:
+		img.decompress()
+	return ImageTexture.create_from_image(img)
 
 
 static func _request(k: Vector3i) -> void:
@@ -91,7 +99,7 @@ static func load_now() -> void:
 	var img = ResourceLoader.load_threaded_get(path) if _wait.has(path) else ResourceLoader.load(path, "Image", ResourceLoader.CACHE_MODE_IGNORE)
 	_wait.erase(path)
 	if img is Image:
-		base = ImageTexture.create_from_image(img)
+		base = _upload(img)
 		version += 1
 
 

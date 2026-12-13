@@ -401,22 +401,22 @@ func run(t) -> void:
 	t.ok(max_cr > 0.95 and max_cr <= 1.0, "clumped blades carry cR 0..1 (max %.2f)" % max_cr)
 	t.eq([puv[0], puv[3], puv[4], puv[6]], [Vector2(-1.0, 0.0), Vector2(0.72, 0.42), Vector2(-0.4, 0.76), Vector2(0.0, 1.0)],
 		"the web's blade levels")
-	t.eq(ring.get_shader_parameter("segs"), 3.0, "the near ring's blades have 3 segments (the rice keeps k / segs)")
+	var tier := str(G.quality.get("name", "high"))
+	t.eq(ring.get_shader_parameter("segs"), 4.0 if tier in ["high", "ultra"] else 3.0, "blade segments match the tier, rice keeps k / segs")
 	# the meadow's wild flower sprays (web meadowFlowers.js) ride on the grass rings: wedges of each flower ring, the
 	# same ground rules (they get the zones too), one spray per cell
 	var fl: Array = []
 	for c in grass.get_children():
 		if str(c.name).begins_with("Flowers"):
 			fl.append(c)
-	var tier := str(G.quality.get("name", "high"))
 	var fr: Array = Look.FLOWER_RINGS.get(tier, Look.FLOWER_RINGS.high)
 	t.ok(fl.size() >= fr.size() * 4 and fl.size() <= fr.size() * Look.FLOWER_SECTORS, "the flower rings are in wedges (%d)" % fl.size())
 	var fm: ShaderMaterial = (fl[0] as MultiMeshInstance3D).material_override if fl.size() > 0 else null
 	t.ok(fm != null and fm.get_shader_parameter("flowers") == true and fm.shader == Look.shader("grass"),
 		"a flower ring is the grass shader in its flower mode")
 	t.eq([Look.flower_patch(false).get_faces().size() > 0, (Look.flower_patch(false).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(),
-		(Look.flower_patch(true).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()], [true, 752, 138],
-		"near flowers have tubular stems and folded petals, far sprays retain the original 138 vertices")
+		(Look.flower_patch(true).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()], [true, 968, 174],
+		"seven-sided cupped petals and four-sided distant florets")
 	Look.grass_follow(grass, Vector3(2220.0, 19.0, 60.0))
 	t.eq(ring.get_shader_parameter("clear_n"), 1, "at home the shader tests only the home's floor")
 	if fm:

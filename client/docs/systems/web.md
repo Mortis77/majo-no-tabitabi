@@ -42,8 +42,10 @@ node tools/web/smoke.mjs builds/web .tmp/check-touch --touch
 
 The smoke test uses an installed Playwright and its Chromium. Set `PW` to the Playwright package directory and `BIN` to an isolated test executable if needed. Each run uses a temporary profile, a nested local URL and a synthetic legacy save. The test interrupts a WASM request and corrupts a PCK response. It checks continue, play, map, movement, save, cache reuse and loading again. Touch emulation covers tap and joystick input. It cannot establish phone performance or real pointer-lock permission.
 
-## Release order
+## Loading screen and Pages
 
-1. Client CI rebuilds the locked data, runs the game tests and exports all targets. Its static `majo-web` artifact has a 90-day retention period.
-2. For the first handoff, obtain a successful push or manual run on `godot-client` with that artifact before enabling the public branch workflow. The Pages job on `main` fetches the latest successful candidate, validates it and publishes only after verification. If the artifact is missing or expired the job fails safely. Run client CI again to replace it.
-3. For later updates, run the Pages workflow on `main` after the intended client candidate passes. Keep a copy of the previous verified distribution for rollback.
+The choice of editions lives at the site root. The loading screen belongs to `play/`. Its source image is `docs/images/city-bank.webp` in the web checkout. The exporter writes it to `play/journey.webp` and puts the first 16 digits of its SHA-256 hash in the image URL. A change of artwork leaves the engine and the cached game pieces alone.
+
+The Pages job verifies the release selected by `site/release.json` before unpacking `majo-web.zip` into `dist/play/`. From the repository root, `node tools/client-web.mjs stage` refreshes the inline stylesheet and artwork in that copy using `build.py --restyle`. This also works with a release that still contains the previous picture. The signed archive stays intact. `npm run verify:web` checks both the image bytes and the versioned URL along with the game and entry page. A local `npm run serve` refreshes the styles in an existing distribution before serving it.
+
+For a visual check, compare the loading screen at 1600 × 900, 852 × 393 and 390 × 844. In landscape the title and progress stay on the left. In portrait the crop centres on the rider, with the title above the hat and the meter below. Check the initial touch prompt as well as the download state.

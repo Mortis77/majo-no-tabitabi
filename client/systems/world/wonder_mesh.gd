@@ -94,6 +94,10 @@ func mass(p: Vector3, r: float, h: float, col: Color, foliage := true, facing :=
 		var high := p + b * 0.71 + U * h * scatter.randf_range(0.36,0.92)
 		point(low, (d - U * 0.04).normalized(), dark, GREEN, wind)
 		point(high,(d + U * 0.83).normalized(), tint, GREEN, wind * 0.67)
+		if small:
+			# Additional height variation turns small distant pads into
+			# staggered shoots without increasing the simple hull count.
+			_p[_p.size()-1] += U * (h * 0.27 * sin(k * 2.4 + rot))
 		var a := start + 2 + k * 2
 		var c := start + 2 + ((k + 1) % count) * 2
 		_tri.append_array(PackedInt32Array([a,a+1,c, c,a+1,c+1, a+1,start,c+1, a,c,start+1]))
@@ -151,6 +155,10 @@ func pine(p: Vector3, out: Vector3, s: float, tint: Color, simple: bool) -> void
 		var t := b + d * (0.48 - f * 0.27) * s + U * 0.14 * s
 		limb(b, t - U * 0.13 * s, t, 0.023 * s, 0.008 * s, 4)
 		mass(t, (0.42 - 0.17 * f) * s, 0.102 * s, tint.darkened(0.19 - 0.2 * f), true, out)
+		if not simple:
+			for j in 2:
+				var off := radial(j * PI + i * 2.39996) * s
+				leaf(t + off * 0.19, off * 0.21 - U * s * 0.068, s * 0.044, tint, U)
 	mass(top, s * 0.35, s * 0.146, tint.lightened(0.09), true, out)
 
 

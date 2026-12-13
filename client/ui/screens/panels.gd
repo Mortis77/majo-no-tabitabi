@@ -154,6 +154,7 @@ func open_sheet(kind: String) -> void:
 	paint_hint.call()
 	var hint: HBoxContainer = hs.box
 	ft.add_child(hint)
+	hint.visible = ui.touch == null
 	var back := U.button(ft, G.t("ui.title.back"), "resume")
 	# size: 1000u wide, at most 640u tall
 	var body_h := 470.0
