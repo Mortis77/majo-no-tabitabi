@@ -8,6 +8,9 @@ import {feed} from './update-feed.mjs';
 
 const site = fileURLToPath(new URL('../site/', import.meta.url));
 const release = JSON.parse(fs.readFileSync(path.join(site, 'release.json'), 'utf8'));
+// Android uses a distinct signing identity and may ship after the desktop feed.
+const android = JSON.parse(fs.readFileSync(path.join(site, 'android.json'), 'utf8'));
+const apk = 'majo-android-arm64.apk';
 const repo = 'https://github.com/shoal-rat/majo-no-tabitabi/releases';
 const assets = ['entry.css', 'sea.webp', 'sea-flight.mp4'];
 registerLocale('zh-CN', 'site', strings);
@@ -16,9 +19,26 @@ function size(bytes) {
   return Math.ceil(bytes / 1048576) + ' MiB';
 }
 
+export function checkAndroid(meta) {
+  if (meta.draft || meta.tag_name !== android.tag) throw Error('Unexpected Android release');
+  const sums = android.sha256 + '  ' + apk + '\n';
+  const expected = [
+    [apk, android.bytes, android.sha256],
+    [apk + '.sha256', Buffer.byteLength(sums), createHash('sha256').update(sums).digest('hex')],
+  ];
+  for (const [name, bytes, hash] of expected) {
+    const file = meta.assets.find(a => a.name === name);
+    if (!file || file.state !== 'uploaded' || file.size !== bytes || file.digest !== 'sha256:' + hash)
+      throw Error('Missing or mismatched Android file ' + name);
+  }
+}
+
 export function entry(pack) {
   const {tag, files} = release;
   if (!/^client-v[\w.-]+$/.test(tag)) throw Error('Invalid release tag');
+  if (!/^client-v[\w.-]+$/.test(android.tag) || !/^[0-9a-f]{64}$/.test(android.sha256) ||
+      !/^\d+\.\d+\.\d+-preview\.\d+$/.test(android.version) ||
+      !Number.isSafeInteger(android.bytes) || android.bytes <= 0) throw Error('Invalid Android metadata');
   const bytes = [...pack.pck.parts,...pack.wasm.parts].reduce((n, row) => n + row[1], 0);
   const download = repo + '/download/' + tag + '/';
   const data = {
@@ -26,6 +46,9 @@ export function entry(pack) {
     versionId: tag.slice(7).split('-')[0],
     loading: t('site.loading', {size:size(bytes)}),
     sums: download + 'SHA256SUMS',
+    androidUrl: repo + '/download/' + android.tag + '/' + apk,
+    androidSize: size(android.bytes),
+    androidVersion: android.version,
   };
   for (const key of ['macos', 'windows']) {
     data[key] = download + 'majo-' + key + '.zip';
@@ -63,6 +86,7 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
     const meta = JSON.parse(fs.readFileSync(archive, 'utf8'));
     if (meta.draft || meta.tag_name !== release.tag || meta.target_commitish !== release.commit)
       throw Error('Unexpected release or source commit');
+    if (android.tag === release.tag) checkAndroid(meta);
     for (const [kind, file] of Object.entries(release.files)) {
       const asset = meta.assets.find(a => a.name === 'majo-' + kind + '.zip');
       if (!asset || asset.state !== 'uploaded' || asset.size !== file.bytes || asset.digest !== 'sha256:' + file.sha256)
@@ -72,10 +96,10 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
       throw Error('Missing checksums');
     process.exit(0);
   }
-  const expected = release.files[target];
+  const expected = target === 'android' ? android : release.files[target];
   if (!expected || fs.statSync(archive).size !== expected.bytes) throw Error('Wrong archive size');
   const hash = createHash('sha256');
   for await (const data of fs.createReadStream(archive)) hash.update(data);
   if (hash.digest('hex') !== expected.sha256) throw Error('Wrong digest for ' + target);
-  console.log('Verified', release.tag, target);
+  console.log('Verified', target === 'android' ? android.tag : release.tag, target);
 }
