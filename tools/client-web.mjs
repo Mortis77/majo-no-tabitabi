@@ -49,10 +49,32 @@ export function verify(dir) {
   return pack;
 }
 
-export function verifySite(dir, write = false) {
-  const pack = verify(path.join(dir,'play'));
+function finishSite(dir, pack, write) {
+  const play = path.join(dir, 'play');
   if (write) stageEntry(dir, pack);
   checkEntry(dir, pack);
+  const art = fs.readFileSync(path.join(root, 'docs/images/city-bank.webp'));
+  const version = createHash('sha256').update(art).digest('hex').slice(0, 16);
+  if (!fs.readFileSync(path.join(play, 'journey.webp')).equals(art) ||
+      !fs.readFileSync(path.join(play, 'index.html'), 'utf8').includes('url(journey.webp?v=' + version + ')'))
+    throw Error('Stale loading artwork or URL');
+}
+
+export function verifySite(dir, write = false) {
+  finishSite(dir, verify(path.join(dir, 'play')), write);
+}
+
+// Pages unpacks a signed release, which can predate the current loading screen.
+// Update only the staged copy. Keep the verified engine, game pieces and manifest intact.
+export function stageRelease(dir) {
+  const play = path.join(dir, 'play');
+  const pack = verify(play);
+  const result = spawnSync(process.env.PYTHON || 'python3', [
+    path.join(root, 'client', build), '--restyle', '--out', play, '--web', root,
+  ], {stdio:'inherit'});
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw Error('Could not refresh the loading screen');
+  finishSite(dir, pack, true);
 }
 
 export function release(out = site) {
@@ -94,7 +116,7 @@ export function release(out = site) {
 export function serve(port=8751) {
   if (!fs.existsSync(path.join(site, 'index.html')) ||
       !fs.existsSync(path.join(site, 'play', 'index.html'))) release();
-  else verifySite(site, true);
+  else stageRelease(site);
   const result = spawnSync(process.env.PYTHON || 'python3',
     ['-m','http.server',String(port),'--bind','127.0.0.1','--directory',site],{stdio:'inherit'});
   if (result.error) throw result.error;
@@ -105,7 +127,7 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
   if (cmd === 'serve') serve(Number(process.argv[3]) || 8751);
   else if (cmd === 'verify') verifySite(site);
-  else if (cmd === 'stage') verifySite(site, true);
+  else if (cmd === 'stage') stageRelease(site);
   else if (cmd === 'release') release();
   else throw Error('Use release, stage, serve or verify');
 }

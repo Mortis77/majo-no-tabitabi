@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {gzipSync} from 'node:zlib';
-import {verify, verifySite} from './client-web.mjs';
+import {verify, verifySite, stageRelease} from './client-web.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 
@@ -40,7 +40,31 @@ test('verify the client artifact before replacing the public site', t => {
   for (const file of fs.readdirSync(dir)) {
     if (file !== 'site') fs.cpSync(path.join(dir,file), path.join(root,'play',file), {recursive:true});
   }
-  verifySite(root, true);
+  // Pages starts with an already signed archive, including its old inline style.
+  const play = path.join(root, 'play');
+  const oldStyle = '<style>#arrival{background:url(journey.webp)}</style>';
+  const body = '<main id="arrival"></main>' + fs.readFileSync(path.join(play,'index.html'),'utf8');
+  write('site/play/index.html', oldStyle + body);
+  write('site/play/journey.webp', 'previous artwork');
+  write('site/play/pieces/' + first[0] + '.bin', 'corrupt');
+  assert.throws(() => stageRelease(root), /Corrupt/);
+  assert.equal(fs.readFileSync(path.join(play,'index.html'),'utf8'), oldStyle + body);
+  write('site/play/pieces/' + first[0] + '.bin', a);
+  stageRelease(root);
+  const art = fs.readFileSync(new URL('../docs/images/city-bank.webp', import.meta.url));
+  const styled = fs.readFileSync(path.join(play,'index.html'),'utf8');
+  assert.deepEqual(fs.readFileSync(path.join(play,'journey.webp')), art);
+  assert.ok(styled.endsWith('</style>' + body));
+  assert.ok(styled.includes('url(journey.webp?v=' + sha(art).slice(0,16) + ')'));
+  assert.doesNotMatch(styled, /@@JOURNEY@@|url\(journey\.webp\)/);
+  write('site/play/journey.webp', 'stale');
+  assert.throws(() => verifySite(root), /loading art/);
+  write('site/play/journey.webp', art);
+  write('site/play/index.html', oldStyle + body);
+  assert.throws(() => verifySite(root), /loading art/);
+  write('site/play/index.html', styled);
+  stageRelease(root);
+  assert.equal(fs.readFileSync(path.join(play,'index.html'),'utf8'), styled);
   const home = fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(home, /href="\.\/play\/"/);
   for (const platform of ['windows','macos'])
