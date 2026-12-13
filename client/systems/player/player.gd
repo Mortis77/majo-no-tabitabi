@@ -1670,4 +1670,4 @@ func _process(dt: float) -> void:
 		if _seat_lift.w > 0.001:
 			_seat_lift.shaft = (actor as Actor).skeleton.global_transform.affine_inverse() * hx
 			_seat_drape.shaft = _seat_lift.shaft
-	PlayerProps.wings_update(_wings, dt, gliding, bank, wings_lift)
+	PlayerProps.wings_update(_wings, dt, gliding and not wind_landing, bank, wings_lift)

@@ -119,6 +119,8 @@ func _flight() -> void:
 	await _ticks(3)
 	t.ok(P.wind_landing and P.gliding and not P.on_broom and not P.broom.active, "the return wind catches a rider without wings")
 	t.ok(not P.mount_broom() and not B._enabled(0, 0), "cannot remount or take a letter in midair")
+	await t.frames(3)
+	t.ok(B._wind.visible and not P._wings.visible and not P.ability("wings"), "the ward lifts her without opening personal wings")
 	var snapshot := {}
 	sv._collect_player(snapshot)
 	t.ok(absf(snapshot.player.y - p.y) < 1.0, "saving during the descent puts her safely on the ground")
@@ -127,6 +129,8 @@ func _flight() -> void:
 			break
 		await _ticks(1)
 	t.ok(P.grounded and P.hp == hp and not P.wind_landing, "hands-off landing with no fall damage")
+	await _ticks(22)
+	t.ok(not B._wind.visible and not B._wind.is_processing(), "the wind fades and stops ticking on land")
 	inp.sim_tap("broom")
 	await _ticks(3)
 	t.ok(not P.on_broom and not B.guidance().is_empty(), "broom key stays blocked with an on-foot destination")
