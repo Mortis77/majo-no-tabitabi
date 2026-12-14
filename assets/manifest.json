@@ -25250,9 +25250,9 @@
  "char_elaina_voile": {
   "file": "models/journey/elaina_nightgown_mmd_game.glb",
   "type": "model",
-  "license": "Original high-resolution MMD-based character mesh and original procedural voile garment.",
-  "author": "Journey character team",
-  "source": "Project MMD mesh and supplied three-view nightdress design, fitted to anim_ual / anim_miko by tools/costume/voile-dress.mjs --game --install",
+  "license": "Prototype only. Redistribution of the base mesh is restricted. Not cleared for release.",
+  "author": "Garment and integration only: Journey character team",
+  "source": "Prototype mesh with procedural garment fitted to anim_ual / anim_miko by tools/costume/voile-dress.mjs",
   "bytes": 17948892,
   "tris": 52415,
   "size": [
